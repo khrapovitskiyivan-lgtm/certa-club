@@ -41,6 +41,22 @@ export const PARTY_STAGES: Record<DealStage, { title: string; next: string }> = 
 // Путь сделки по порядку; отмена в него не входит и показывается отдельно.
 export const DEAL_PATH: DealStage[] = ["new", "connected", "expertise", "contract", "payment", "handover", "closed"];
 
+// Куда куратор может перевести сделку: только на шаг вперёд, на шаг назад (исправить ошибку) или в отмену.
+// Перескок запрещён: иначе стороны получат письмо, где экспертиза и договор помечены пройденными, хотя их не было.
+// Закрытая и отменённая сделки окончательны. Текущий этап в списке, чтобы можно было поменять только заметку.
+export function allowedStages(from: DealStage): DealStage[] {
+  if (!isOpenStage(from)) return [from];
+  const at = DEAL_PATH.indexOf(from);
+  const out: DealStage[] = [];
+  if (at > 0) out.push(DEAL_PATH[at - 1]);
+  out.push(from, DEAL_PATH[at + 1], "cancelled");
+  return out;
+}
+
+export function canMoveDeal(from: DealStage, to: DealStage): boolean {
+  return allowedStages(from).includes(to);
+}
+
 export type DealRole = "buyer" | "seller";
 
 // Кто участник в этой сделке: у предложения откликается покупатель, у запроса «Ищу» откликается продавец.

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { Invite } from "@/core/invites";
 import { AGENT_TYPES } from "@/core/verification";
-import { CHECK_METHODS, DEAL_STAGES, isOpenStage, stageOf } from "@/core/deal";
+import { allowedStages, CHECK_METHODS, DEAL_STAGES, isOpenStage, stageOf } from "@/core/deal";
 import { currentCouncil } from "@/server/auth";
 import { store, type Member } from "@/server/store";
 import Link from "next/link";
@@ -207,9 +207,10 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                   <form key={`${stage}|${i.note ?? ""}`} action={updateDealAction} className={c.approve}>
                     <input type="hidden" name="id" value={i.id} />
                     <select name="stage" className={s.select} defaultValue={stage} aria-label="Этап сделки">
-                      {Object.entries(DEAL_STAGES).map(([k, v]) => (
+                      {/* Только допустимые переходы: соседние этапы и отмена. */}
+                      {allowedStages(stage).map((k) => (
                         <option key={k} value={k}>
-                          {v}
+                          {DEAL_STAGES[k]}
                         </option>
                       ))}
                     </select>

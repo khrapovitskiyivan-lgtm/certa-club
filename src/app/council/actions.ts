@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { rejectText, type Listing } from "@/core/listing";
 import { createInvite } from "@/core/invites";
-import { CHECK_METHODS, DEAL_STAGES, dealRole, dealStatusMail, isCheckMethod, isDealStage } from "@/core/deal";
+import { canMoveDeal, CHECK_METHODS, DEAL_STAGES, dealRole, dealStatusMail, isCheckMethod, isDealStage, isOpenStage, stageOf, type DealStage } from "@/core/deal";
+import type { Inquiry } from "@/server/store-types";
 import { currentCouncil, revokeSessions } from "@/server/auth";
 import { logEvent } from "@/server/events";
 import { sendMail } from "@/server/mail";
@@ -122,7 +123,22 @@ export async function setBlockedAction(formData: FormData): Promise<void> {
   revalidatePath("/council");
 }
 
+// Письмо обеим сторонам о новом этапе; заметка куратора в письмо не попадает.
+function mailParties(i: Inquiry, stage: DealStage) {
+  const url = `${baseUrl()}/club/deals`;
+  after(async () => {
+    for (const pid of [i.fromId, i.authorId]) {
+      const m = await store.getMember(pid);
+      const role = dealRole(i, pid);
+      if (!m || !role) continue;
+      const mail = dealStatusMail({ role, pseudonym: m.pseudonym, title: i.listingTitle, stage }, url);
+      await sendMail(m.email, mail.subject, mail.text);
+    }
+  });
+}
+
 // Куратор ведёт сделку по отклику: этап и заметка. Каждая смена этапа попадает в журнал.
+// Этап меняется только по таблице переходов (canMoveDeal): без перескоков и без возврата из закрытой.
 export async function updateDealAction(formData: FormData): Promise<void> {
   const me = await currentCouncil();
   if (!me) return;
@@ -132,28 +148,33 @@ export async function updateDealAction(formData: FormData): Promise<void> {
   if (!isDealStage(stage)) return;
   const i = await store.getInquiry(id);
   if (!i) return;
-  const changed = i.stage !== stage;
+  const from = stageOf(i);
+  if (!canMoveDeal(from, stage)) return;
+  const changed = from !== stage;
+  const now = new Date().toISOString();
   await store.updateInquiry(id, {
     stage,
     note,
     status: stage === "new" ? "new" : "handled",
-    ...(changed ? { stageAt: new Date().toISOString() } : {}),
+    ...(changed ? { stageAt: now } : {}),
   });
   if (changed) {
     await logEvent("deal_stage", `Сделка «${i.listingTitle}» (${i.fromPseudonym} → ${i.authorPseudonym}): ${DEAL_STAGES[stage]}, ${me.pseudonym}`, me.id);
-    // Обеим сторонам письмо о новом этапе; заметка куратора в письмо не попадает.
-    if (stage !== "new") {
-      const url = `${baseUrl()}/club/deals`;
-      after(async () => {
-        for (const pid of [i.fromId, i.authorId]) {
-          const m = await store.getMember(pid);
-          const role = dealRole(i, pid);
-          if (!m || !role) continue;
-          const mail = dealStatusMail({ role, pseudonym: m.pseudonym, title: i.listingTitle, stage }, url);
-          await sendMail(m.email, mail.subject, mail.text);
-        }
-      });
+    if (stage !== "new") mailParties(i, stage);
+  }
+  // Сделка закрыта: вещь продана или запрос исполнен. Лот уходит с витрины, остальные открытые отклики по нему останавливаются.
+  if (changed && stage === "closed") {
+    if (await store.withdrawListing(i.listingId, new Date())) {
+      await logEvent("listing_withdrawn", `Снято после сделки: «${i.listingTitle}» (${me.pseudonym})`, me.id);
     }
+    const others = (await store.listInquiries()).filter((x) => x.listingId === i.listingId && x.id !== i.id && isOpenStage(stageOf(x)));
+    for (const o of others) {
+      await store.updateInquiry(o.id, { stage: "cancelled", status: "handled", stageAt: now });
+      await logEvent("deal_stage", `Сделка «${o.listingTitle}» (${o.fromPseudonym} → ${o.authorPseudonym}): остановлена, лот продан по другому отклику`, me.id);
+      mailParties(o, "cancelled");
+    }
+    revalidatePath("/club");
+    revalidatePath(`/club/item/${i.listingId}`);
   }
   revalidatePath("/council");
 }

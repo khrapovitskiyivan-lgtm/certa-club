@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { councilInquiryMail, dealRole, dealStatusMail, dealSteps, lotStatus, isCheckMethod, isDealStage, isOpenStage, stageOf } from "./deal";
+import { allowedStages, canMoveDeal, councilInquiryMail, dealRole, dealStatusMail, dealSteps, lotStatus, isCheckMethod, isDealStage, isOpenStage, stageOf } from "./deal";
 
 describe("этапы сделки", () => {
   it("принимает только известные этапы", () => {
@@ -91,5 +91,24 @@ describe("письмо совету о новом отклике", () => {
     expect(m.text).toContain("Продавец: Хронос");
     expect(m.text).toContain("Покупатель: Демо (тестовый или удалённый автор)");
     expect(m.text).toContain("Комментария нет.");
+  });
+});
+
+describe("переходы сделки", () => {
+  it("только соседние этапы и отмена", () => {
+    expect(allowedStages("new")).toEqual(["new", "connected", "cancelled"]);
+    expect(allowedStages("contract")).toEqual(["expertise", "contract", "payment", "cancelled"]);
+    expect(allowedStages("handover")).toEqual(["payment", "handover", "closed", "cancelled"]);
+  });
+  it("перескок запрещён", () => {
+    expect(canMoveDeal("new", "closed")).toBe(false);
+    expect(canMoveDeal("new", "payment")).toBe(false);
+    expect(canMoveDeal("connected", "contract")).toBe(false);
+    expect(canMoveDeal("connected", "expertise")).toBe(true);
+  });
+  it("закрытая и отменённая окончательны", () => {
+    expect(allowedStages("closed")).toEqual(["closed"]);
+    expect(allowedStages("cancelled")).toEqual(["cancelled"]);
+    expect(canMoveDeal("cancelled", "new")).toBe(false);
   });
 });
