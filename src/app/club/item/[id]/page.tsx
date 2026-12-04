@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { CATEGORIES, formatAmount, visibleTo } from "@/core/listing";
 import { displayName, expertsForCategory, yearsText } from "@/core/expert";
-import { currentMember } from "@/server/auth";
+import { currentMember, strongSession } from "@/server/auth";
 import { store } from "@/server/store";
 import { withdrawListing } from "../../actions";
 import { ClubHeader } from "../../club-header";
@@ -36,7 +36,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   if (!me) redirect("/login");
   const { id } = await params;
   const l = await store.getListing(id);
-  const isCouncil = me.role === "council";
+  const isCouncil = me.role === "council" && (await strongSession());
   if (!l || !visibleTo(l, me.id, isCouncil)) notFound();
   const mine = l.authorId === me.id;
   const experts = expertsForCategory(await store.listExperts(), l.category);

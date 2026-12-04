@@ -21,7 +21,7 @@ import {
   takeChallenge,
 } from "@/server/session";
 import { store, type Member } from "@/server/store";
-import { freshMember, startMemberSession } from "@/server/auth";
+import { freshMember, startMemberSession, strongSession } from "@/server/auth";
 
 type Result = { ok: true; next: string } | { ok: false; error: string };
 
@@ -33,9 +33,14 @@ function home(m: Member): string {
 // - участник, вошедший не раньше 10 минут назад: украденная старая сессия не даёт привязать свой ключ;
 // - только что зарегистрированный или пришедший по ссылке из письма, но лишь пока ключей у него нет.
 // Иначе захват почты позволил бы привязать свой ключ к чужому аккаунту.
+// - член совета, у которого ключ уже есть, добавляет новый только из сессии, подтверждённой ключом:
+//   иначе укравший пароль привязал бы свой ключ и получил бы кабинет совета.
 async function enrollingMemberId(): Promise<string | null> {
   const fresh = await freshMember();
-  if (fresh) return fresh.id;
+  if (fresh) {
+    if (fresh.role === "council" && !(await strongSession()) && (await store.listCredentials(fresh.id)).length > 0) return null;
+    return fresh.id;
+  }
   const id = (await registrationMemberId()) ?? (await linkedMemberId());
   if (!id) return null;
   return (await store.listCredentials(id)).length === 0 ? id : null;
@@ -103,7 +108,8 @@ export async function passkeyRegistrationVerify(response: RegistrationResponseJS
   );
   await logEvent("passkey_added", `Добавлен ключ входа: ${m.pseudonym}`, m.id);
   await clearPending();
-  await startMemberSession(m.id);
+  // Ключ только что создан с подтверждением на устройстве: сессия считается подтверждённой ключом.
+  await startMemberSession(m.id, true);
   return { ok: true, next: home(m) };
 }
 
@@ -142,6 +148,6 @@ export async function passkeyAuthenticationVerify(response: AuthenticationRespon
   } catch {
     return { ok: false, error: "Не удалось подтвердить вход" };
   }
-  if (!(await startMemberSession(m.id))) return { ok: false, error: "Доступ закрыт. Свяжитесь с куратором клуба" };
+  if (!(await startMemberSession(m.id, true))) return { ok: false, error: "Доступ закрыт. Свяжитесь с куратором клуба" };
   return { ok: true, next: home(m) };
 }

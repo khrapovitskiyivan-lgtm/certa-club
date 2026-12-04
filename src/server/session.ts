@@ -21,10 +21,11 @@ function sign(payload: string): string {
   return createHmac("sha256", secret()).update(payload).digest("base64url");
 }
 
-async function setToken(kind: typeof SESSION, purpose: string, memberId: string, ver?: number): Promise<void> {
+async function setToken(kind: typeof SESSION, purpose: string, memberId: string, ver?: number, strong = false): Promise<void> {
   const exp = Math.floor(Date.now() / 1000) + kind.ttl;
   // Версия сессии участника: её увеличение гасит все ранее выданные сессии.
-  const payload = `${purpose}.${memberId}.${exp}${ver === undefined ? "" : `.${ver}`}`;
+  // Метка «k»: вход подтверждён ключом на устройстве (нужно для кабинета совета).
+  const payload = `${purpose}.${memberId}.${exp}${ver === undefined ? "" : `.${ver}`}${strong ? ".k" : ""}`;
   (await cookies()).set(kind.name, `${payload}.${sign(payload)}`, {
     httpOnly: true,
     sameSite: "lax",
@@ -38,7 +39,7 @@ async function readToken(kind: typeof SESSION, purpose: string): Promise<string 
   return (await readTokenFull(kind, purpose))?.id ?? null;
 }
 
-async function readTokenFull(kind: typeof SESSION, purpose: string): Promise<{ id: string; ver: number; issuedAt: number } | null> {
+async function readTokenFull(kind: typeof SESSION, purpose: string): Promise<{ id: string; ver: number; issuedAt: number; strong: boolean } | null> {
   const raw = (await cookies()).get(kind.name)?.value;
   if (!raw) return null;
   const i = raw.lastIndexOf(".");
@@ -46,14 +47,14 @@ async function readTokenFull(kind: typeof SESSION, purpose: string): Promise<{ i
   const sig = Buffer.from(raw.slice(i + 1));
   const expected = Buffer.from(sign(payload));
   if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return null;
-  const [p, id, exp, ver] = payload.split(".");
+  const [p, id, exp, ver, amr] = payload.split(".");
   if (p !== purpose || !id || Number(exp) < Date.now() / 1000) return null;
   // Ранние сессии без версии считаются версией 0.
-  return { id, ver: ver === undefined ? 0 : Number(ver), issuedAt: Number(exp) - kind.ttl };
+  return { id, ver: ver === undefined ? 0 : Number(ver), issuedAt: Number(exp) - kind.ttl, strong: amr === "k" };
 }
 
 // ver: текущая sessionVersion участника (см. startMemberSession в auth.ts).
-export const startSession = (memberId: string, ver = 0) => setToken(SESSION, "s", memberId, ver);
+export const startSession = (memberId: string, ver = 0, strong = false) => setToken(SESSION, "s", memberId, ver, strong);
 export const sessionMemberId = () => readToken(SESSION, "s");
 export const sessionToken = () => readTokenFull(SESSION, "s");
 

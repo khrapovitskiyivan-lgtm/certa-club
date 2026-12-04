@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import type { Invite } from "@/core/invites";
 import { AGENT_TYPES } from "@/core/verification";
 import { allowedStages, CHECK_METHODS, DEAL_STAGES, isOpenStage, stageOf } from "@/core/deal";
-import { currentCouncil } from "@/server/auth";
+import { councilRedirect, currentCouncil } from "@/server/auth";
 import { store, type Member } from "@/server/store";
 import Link from "next/link";
 import {
@@ -13,6 +13,7 @@ import {
   deleteUnfinishedAction,
   setBlockedAction,
   updateDealAction,
+  resetKeysAction,
   revokeInviteAction,
   withdrawDemoListingsAction,
 } from "./actions";
@@ -81,7 +82,7 @@ type Tab = "work" | "people" | "journal";
 async function CouncilContent({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
   const me = await currentCouncil();
-  if (!me) redirect("/login");
+  if (!me) redirect(await councilRedirect());
 
   const [members, invites, events, keys] = await Promise.all([
     store.listMembers(),
@@ -90,6 +91,8 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
     store.listCredentials(me.id),
   ]);
   const inquiries = await store.listInquiries();
+  // Число ключей входа у каждого: для кнопки сброса при потере устройств.
+  const keyCount = new Map(await Promise.all(members.map(async (x) => [x.id, (await store.listCredentials(x.id)).length] as const)));
   const listings = await store.listListings();
   const demoActive = listings.filter((l) => l.demo && l.status === "active").length;
   const toReview = listings.filter((l) => l.status === "pending").reverse();
@@ -255,11 +258,19 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                     <td>{m.blockedAt ? `заблокирован ${fmt(m.blockedAt)}` : `с ${fmt(m.activatedAt ?? m.createdAt)}`}</td>
                     <td>
                       {m.id !== me.id && (
-                        <form action={setBlockedAction}>
+                        <form action={setBlockedAction} style={{ display: "inline" }}>
                           <input type="hidden" name="id" value={m.id} />
                           <input type="hidden" name="block" value={m.blockedAt ? "0" : "1"} />
                           <button type="submit" className={c.danger}>
                             {m.blockedAt ? "Разблокировать" : "Заблокировать"}
+                          </button>
+                        </form>
+                      )}
+                      {m.id !== me.id && (keyCount.get(m.id) ?? 0) > 0 && (
+                        <form action={resetKeysAction} style={{ display: "inline", marginLeft: 12 }}>
+                          <input type="hidden" name="id" value={m.id} />
+                          <button type="submit" className={c.danger} title="Если участник потерял устройства: ключи удаляются, он входит по почте и создаёт новый">
+                            Сбросить ключи ({keyCount.get(m.id)})
                           </button>
                         </form>
                       )}

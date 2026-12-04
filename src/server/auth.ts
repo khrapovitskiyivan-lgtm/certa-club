@@ -50,10 +50,11 @@ export async function freshMember(maxAgeSec = 10 * 60): Promise<Member | null> {
 }
 
 // Выдать сессию с текущей версией участника. Заблокированному сессия не выдаётся.
-export async function startMemberSession(memberId: string): Promise<boolean> {
+// strong: вход подтверждён ключом на устройстве (Face ID, отпечаток), а не паролем или ссылкой из письма.
+export async function startMemberSession(memberId: string, strong = false): Promise<boolean> {
   const m = await store.getMember(memberId);
   if (!m || m.blockedAt) return false;
-  await startSession(m.id, m.sessionVersion ?? 0);
+  await startSession(m.id, m.sessionVersion ?? 0, strong);
   return true;
 }
 
@@ -64,8 +65,21 @@ export async function revokeSessions(m: Member): Promise<number> {
   return ver;
 }
 
+// Сессия подтверждена ключом на устройстве.
+export async function strongSession(): Promise<boolean> {
+  return (await sessionToken())?.strong === true;
+}
+
 // Проверка прав совета: вызывать в каждом действии и странице совета.
+// Совет видит контакты всех участников, поэтому пароля или ссылки из письма мало: нужен вход по ключу.
 export async function currentCouncil(): Promise<Member | null> {
   const m = await currentMember();
-  return m?.role === "council" ? m : null;
+  return m?.role === "council" && (await strongSession()) ? m : null;
+}
+
+// Для страниц совета: куда отправить, если доступа нет. Член совета без входа по ключу идёт на подтверждение.
+export async function councilRedirect(): Promise<string> {
+  const m = await currentMember();
+  if (!m) return "/login";
+  return m.role === "council" ? "/council/unlock" : "/club";
 }

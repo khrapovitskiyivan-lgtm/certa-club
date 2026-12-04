@@ -189,6 +189,12 @@ export const pgStore: Store = {
     return rows.map((r) => r.data as Credential);
   },
 
+  async deleteCredentials(memberId) {
+    await schema();
+    const r = await sql()`delete from credentials where member_id = ${memberId}`;
+    return r.count;
+  },
+
   async updateCredentialCounter(id, counter) {
     await schema();
     await sql()`update credentials set data = data || jsonb_build_object('counter', ${counter}::int) where id = ${id}`;

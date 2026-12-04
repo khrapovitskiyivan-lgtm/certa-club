@@ -1,6 +1,6 @@
 import { fileUrl, parseKey } from "@/core/upload";
 import { visibleTo } from "@/core/listing";
-import { currentMember } from "@/server/auth";
+import { currentMember, strongSession } from "@/server/auth";
 import { getFile } from "@/server/files";
 import { store } from "@/server/store";
 
@@ -12,7 +12,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/file/[...key]">
   const p = parseKey(key);
   if (!p) return new Response("Не найдено", { status: 404 });
 
-  const isCouncil = m.role === "council";
+  // Права совета (все файлы, в том числе документы верификации) только при входе по ключу.
+  const isCouncil = (m.role === "council" && (await strongSession()));
   let allowed = p.memberId === m.id || isCouncil;
   if (!allowed && p.kind === "photo") {
     const url = fileUrl(key);

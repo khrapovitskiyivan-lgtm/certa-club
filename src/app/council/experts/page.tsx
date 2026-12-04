@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { EXPERT_FIELDS, displayName } from "@/core/expert";
-import { currentCouncil } from "@/server/auth";
+import { councilRedirect, currentCouncil } from "@/server/auth";
 import { store } from "@/server/store";
 import { AppHeader } from "../../app-header";
 import { deleteExpertAction } from "./actions";
@@ -28,7 +28,7 @@ export default function CouncilExpertsPage() {
 async function Content() {
   await connection();
   const me = await currentCouncil();
-  if (!me) redirect("/login");
+  if (!me) redirect(await councilRedirect());
   const experts = await store.listExperts();
   return (
     <>

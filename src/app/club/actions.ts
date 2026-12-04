@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { validateOffer, validateRequest, visibleTo, type FieldErrors, type Listing } from "@/core/listing";
-import { currentMember, inquiryLimiter } from "@/server/auth";
+import { currentMember, inquiryLimiter, strongSession } from "@/server/auth";
 import { logEvent } from "@/server/events";
 import { sendMail } from "@/server/mail";
 import { store, type Member } from "@/server/store";
@@ -77,7 +77,7 @@ export async function createListing(kind: Listing["kind"], _prev: ListingFormSta
   if (!m) return { formError: "Войдите в клуб" };
   const r = parseForm(kind, formData, m);
   if ("errors" in r) return r;
-  const isCouncil = m.role === "council";
+  const isCouncil = (m.role === "council" && (await strongSession()));
   const listing: Listing = {
     ...r.fields,
     id: randomUUID(),
@@ -108,7 +108,7 @@ export async function editListing(id: string, _prev: ListingFormState, formData:
   if (!l || l.authorId !== m.id || l.status === "withdrawn") return { formError: "Лот недоступен для правки" };
   const r = parseForm(l.kind, formData, m);
   if ("errors" in r) return r;
-  const isCouncil = m.role === "council";
+  const isCouncil = (m.role === "council" && (await strongSession()));
   // Правка поднимает версию: решение совета по старой версии не пройдёт.
   const ok = await store.updateListingIf(
     id,
@@ -131,7 +131,7 @@ export async function withdrawListing(formData: FormData): Promise<void> {
   if (!m) return;
   const id = String(formData.get("id") ?? "");
   const l = await store.getListing(id);
-  if (!l || (l.authorId !== m.id && m.role !== "council")) return;
+  if (!l || (l.authorId !== m.id && !(m.role === "council" && (await strongSession())))) return;
   if (await store.withdrawListing(id, new Date())) {
     await logEvent("listing_withdrawn", `Снято: «${l.title}» (${m.pseudonym})`, m.id);
   }
@@ -147,7 +147,7 @@ export async function inquire(_prev: InquiryState, formData: FormData): Promise<
   if (!m) return { error: "Войдите в клуб" };
   const l = await store.getListing(String(formData.get("id") ?? ""));
   // Тот же доступ, что и на чтение: тихий лот недоступен тем, кто его не видит.
-  if (!l || l.status !== "active" || !visibleTo(l, m.id, m.role === "council")) return { error: "Объявление снято" };
+  if (!l || l.status !== "active" || !visibleTo(l, m.id, (m.role === "council" && (await strongSession())))) return { error: "Объявление снято" };
   if (l.authorId === m.id) return { error: "Это ваше объявление" };
   if (!(await inquiryLimiter.hit(m.id))) return { error: "Слишком много откликов. Попробуйте позже" };
   const message = String(formData.get("message") ?? "").trim().slice(0, 1000);

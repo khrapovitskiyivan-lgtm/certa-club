@@ -190,6 +190,15 @@ export const fileStore: Store = {
   async listCredentials(memberId) {
     return ((await load()).credentials ?? []).filter((c) => c.memberId === memberId);
   },
+  deleteCredentials(memberId) {
+    return exclusive(async () => {
+      const d = await load();
+      const before = (d.credentials ?? []).length;
+      d.credentials = (d.credentials ?? []).filter((c) => c.memberId !== memberId);
+      await save(d);
+      return before - d.credentials.length;
+    });
+  },
   updateCredentialCounter(id, counter) {
     return exclusive(async () => {
       const d = await load();

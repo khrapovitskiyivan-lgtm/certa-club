@@ -110,6 +110,8 @@ export type Store = {
   getCredential(id: string): Promise<Credential | undefined>;
   listCredentials(memberId: string): Promise<Credential[]>;
   updateCredentialCounter(id: string, counter: number): Promise<void>;
+  // Удалить все ключи участника (сброс советом при потере устройств). Возвращает число удалённых.
+  deleteCredentials(memberId: string): Promise<number>;
   listInvites(): Promise<Invite[]>;
   addInvite(invite: Invite): Promise<void>;
   // Пустая ли база: нет ни приглашений, ни участников (режим первичной настройки).

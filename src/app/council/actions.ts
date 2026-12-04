@@ -103,6 +103,34 @@ export async function setRoleAction(formData: FormData): Promise<void> {
   revalidatePath("/council");
 }
 
+// Сброс ключей входа: участник потерял устройства. Все его ключи удаляются, сессии гаснут.
+// Дальше он входит по почте и паролю и создаёт новый ключ; член совета без ключа попадёт в кабинет только после этого.
+// Свои ключи сбросить нельзя: это делает другой член совета.
+export async function resetKeysAction(formData: FormData): Promise<void> {
+  const me = await currentCouncil();
+  if (!me) return;
+  const id = String(formData.get("id") ?? "");
+  if (id === me.id) return;
+  const m = await store.getMember(id);
+  if (!m) return;
+  const n = await store.deleteCredentials(id);
+  if (n === 0) return;
+  await revokeSessions(m);
+  await logEvent("passkey_reset", `Сброшены ключи входа (${n}): ${m.pseudonym} (${me.pseudonym})`, id);
+  after(() =>
+    sendMail(
+      m.email,
+      "Certa: ключи входа сброшены",
+      `Совет клуба сбросил ваши ключи входа (Face ID или отпечаток). Войдите на сайт по почте и паролю и создайте новый ключ.
+
+Если вы об этом не просили, сразу свяжитесь с куратором клуба.
+
+${baseUrl()}/login`,
+    ),
+  );
+  revalidatePath("/council");
+}
+
 // Блокировка участника: все его сессии гаснут сразу, вход закрыт. Себя заблокировать нельзя,
 // поэтому в совете всегда остаётся хотя бы один незаблокированный член.
 export async function setBlockedAction(formData: FormData): Promise<void> {

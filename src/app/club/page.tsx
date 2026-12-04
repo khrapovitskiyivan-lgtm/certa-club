@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { CATEGORIES, formatAmount, visibleTo, type Category, type Listing } from "@/core/listing";
-import { currentMember } from "@/server/auth";
+import { currentMember, strongSession } from "@/server/auth";
 import { store } from "@/server/store";
 import { PasskeyOffer } from "../passkey/offer";
 import { SetPassword } from "../passkey/set-password";
@@ -49,7 +49,7 @@ async function ClubContent({ searchParams }: { searchParams: Params }) {
   const tab = one(sp.tab) === "requests" ? "request" : "offer";
   const category = one(sp.category) as Category | "";
   const country = one(sp.country).trim().toLowerCase();
-  const isCouncil = m.role === "council";
+  const isCouncil = (m.role === "council" && (await strongSession()));
 
   const listings = await store.listListings();
   const all = listings.filter((l) => l.kind === tab && l.status === "active" && visibleTo(l, m.id, isCouncil));
