@@ -147,6 +147,8 @@ export async function withdrawListing(formData: FormData): Promise<void> {
     await logEvent("listing_withdrawn", `Снято: «${l.title}» (${m.pseudonym})`, m.id);
   }
   revalidatePath("/club");
+  revalidatePath("/club/lots");
+  revalidatePath("/council");
   revalidatePath(`/club/item/${id}`);
 }
 

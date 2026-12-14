@@ -54,142 +54,188 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
       : undefined;
   const experts = expertsForCategory(await store.listExperts(), l.category);
   const isOffer = l.kind === "offer";
+  const priceText = isOffer
+    ? l.onRequest
+      ? "Цена по запросу"
+      : formatAmount(l.amount, l.currency)
+    : l.amount
+      ? `Бюджет до ${formatAmount(l.amount, l.currency)}`
+      : "Бюджет не указан";
+  const specs = canSeeDetails ? specRows(l.category, l.specs) : [];
 
   return (
     <>
       <ClubHeader me={me} />
       <BackLink href={isOffer ? "/club" : "/club?tab=requests"} label={isOffer ? "Предложения клуба" : "Ищут в клубе"} />
-      <article className={c.item}>
-        <span className={c.cardCat}>
-          {isOffer ? "Предложение" : "Ищут в клубе"} · {CATEGORIES[l.category]}
-        </span>
-        <h1 className={c.itemTitle}>{l.title}</h1>
-        {l.photos && l.photos.length > 0 && <Gallery photos={l.photos} alt={l.title} />}
-        {l.demo && <span className={c.badge}>Тестовый лот</span>}
-        {l.quiet && <span className={c.badge}>Тихий лот: виден только вам и совету</span>}
-        {l.status === "withdrawn" && <span className={c.badge}>Снято</span>}
-        {l.status === "pending" && (
-          <p className={s.hint}>На проверке у экспертного совета. Лот появится на витрине после решения, обычно в течение суток.</p>
-        )}
-        {l.status === "rejected" && <p className={s.formError}>Совет вернул лот на доработку: {l.rejectReason}</p>}
-        {mine && l.status !== "withdrawn" && me.status === "active" && (
-          <Link href={`/club/item/${l.id}/edit`} className={s.backBtn}>
-            {l.status === "rejected" ? "Исправить и отправить снова" : "Исправить"}
-          </Link>
-        )}
-        {canSeeDetails ? (
-          <>
-            {l.description && <p className={c.itemText}>{l.description}</p>}
 
-            <dl className={c.dl}>
-              <dt>{isOffer ? "Цена" : "Бюджет"}</dt>
-              <dd>
-                {isOffer
-                  ? l.onRequest
-                    ? "По запросу"
-                    : formatAmount(l.amount, l.currency)
-                  : l.amount
-                    ? `до ${formatAmount(l.amount, l.currency)}`
-                    : "Не указан"}
-              </dd>
-              <dt>{isOffer ? "Где находится" : "Где удобно получить"}</dt>
-              <dd>
-                {l.country}, {l.city}
-              </dd>
-              <dt>{isOffer ? "Продавец" : "Ищет"}</dt>
-              <dd>{l.authorPseudonym}</dd>
-              <dt>Размещено</dt>
-              <dd>{fmt(l.createdAt)}</dd>
-              {specRows(l.category, l.specs).map((row) => (
-                <div key={row.label} style={{ display: "contents" }}>
-                  <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
+      <div className={c.twoCol}>
+        <div className={c.twoColMain}>
+          {l.photos && l.photos.length > 0 && (
+            <section className={c.surfaceCard} style={{ padding: 14 }}>
+              <Gallery photos={l.photos} alt={l.title} />
+            </section>
+          )}
+
+          {canSeeDetails && l.description && (
+            <section className={c.surfaceCard}>
+              <h2 className={c.cardCat}>Описание</h2>
+              <p className={c.itemText}>{l.description}</p>
+            </section>
+          )}
+
+          {canSeeDetails && (
+            <section className={c.surfaceCard}>
+              <h2 className={c.cardCat}>Детали и характеристики</h2>
+              <dl className={c.dl} style={{ borderTop: 0, borderBottom: 0, padding: 0 }}>
+                <dt>{isOffer ? "Где находится" : "Где удобно получить"}</dt>
+                <dd>
+                  {l.country}, {l.city}
+                </dd>
+                <dt>{isOffer ? "Продавец" : "Ищет"}</dt>
+                <dd>{l.authorPseudonym}</dd>
+                <dt>Размещено</dt>
+                <dd>{fmt(l.createdAt)}</dd>
+                {specs.map((row) => (
+                  <div key={row.label} style={{ display: "contents" }}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
+          {/* Кто проверит вещь: эксперты клуба по направлению категории, без контактов. */}
+          <section className={c.surfaceCard}>
+            <h2 className={c.cardCat}>Независимая экспертиза</h2>
+            <p className={c.itemText}>
+              Перед сделкой вещь осматривает независимый эксперт и даёт письменное заключение о подлинности и состоянии. Эксперта на сделку
+              назначает куратор.
+            </p>
+            {experts.length > 0 ? (
+              experts.slice(0, 3).map((e) => (
+                <div key={e.id} className={c.expertMini}>
+                  <span className={c.expertName}>{displayName(e)}</span>
+                  <span className={c.cardMeta}>
+                    {[e.specialization || e.credentials, e.experienceYears !== undefined ? `стаж ${yearsText(e.experienceYears)}` : ""]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className={c.cardMeta}>Профильного специалиста под эту вещь подберёт куратор.</p>
+            )}
+            <Link href="/club/experts" className={c.cardMeta} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+              Все эксперты клуба →
+            </Link>
+          </section>
+
+          {(mine || isCouncil || assignedToMe) && l.docs && l.docs.length > 0 && (
+            <section className={c.surfaceCard}>
+              <h2 className={c.cardCat}>Документы (видят автор, совет и назначенный эксперт)</h2>
+              {l.docs.map((d) => (
+                <div key={d.key} className={c.docRow}>
+                  <a href={fileUrl(d.key)} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                    {d.name}
+                  </a>
                 </div>
               ))}
-            </dl>
-          </>
-        ) : (
-          <p className={c.teaserNote}>Цена, город, описание и детали вещи откроются после подтверждения участия.</p>
-        )}
-
-        {/* Кто проверит вещь: эксперты клуба по направлению категории, без контактов. */}
-        <section className={c.expertNote}>
-          <p className={c.cardCat}>Экспертиза</p>
-          <p className={c.itemText}>
-            Перед сделкой вещь осматривает независимый эксперт и даёт письменное заключение о подлинности и состоянии. Эксперта на сделку назначает
-            куратор.
-          </p>
-          {experts.length > 0 ? (
-            experts.slice(0, 3).map((e) => (
-              <div key={e.id} className={c.expertMini}>
-                <span className={c.expertName}>{displayName(e)}</span>
-                <span className={c.cardMeta}>
-                  {[e.specialization || e.credentials, e.experienceYears !== undefined ? `стаж ${yearsText(e.experienceYears)}` : ""].filter(Boolean).join(" · ")}
-                </span>
-              </div>
-            ))
-          ) : (
-            <p className={c.cardMeta}>Профильного специалиста под эту вещь подберёт куратор.</p>
+            </section>
           )}
-          <Link href="/club/experts" className={c.cardMeta} style={{ textDecoration: "underline" }}>
-            Все эксперты клуба
-          </Link>
-        </section>
+        </div>
 
-        {(mine || isCouncil || assignedToMe) && l.docs && l.docs.length > 0 && (
-          <div>
-            <p className={c.cardCat}>Документы (видят автор, совет и назначенный эксперт)</p>
-            {l.docs.map((d) => (
-              <div key={d.key} className={c.docRow}>
-                <a href={fileUrl(d.key)} style={{ textDecoration: "underline" }}>
-                  {d.name}
-                </a>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {l.status === "active" && !mine && !assignedToMe && (
-          l.demo ? (
-            <p className={c.teaserNote}>Демонстрационный лот для примера оформления витрины. Отклик по нему отправить нельзя.</p>
-          ) : me.status !== "active" ? (
-            <VerifyNotice me={me} action="откликнуться" next={`/club/item/${l.id}`} />
-          ) : existing ? (
-            <div className={c.verifyBanner}>
-              <span className={c.verifyTitle}>Вы уже отправили отклик по этому лоту</span>
-              <p>Текущий этап: {PARTY_STAGES[stageOf(existing)].title}.</p>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 18px", fontSize: 13 }}>
-                <Link href={`/club/deals/${existing.id}`} style={{ textDecoration: "underline", color: "var(--accent)" }}>
-                  Открыть вашу сделку →
-                </Link>
-                <span style={{ color: "var(--ink-2)" }}>
-                  <CuratorContact />
-                </span>
-              </div>
+        <aside className={c.twoColSide}>
+          <section className={c.surfaceCard}>
+            <div className={c.pillRow}>
+              <span className={c.pillAccent}>{isOffer ? "Предложение" : "Ищут в клубе"}</span>
+              <span className={c.pillMuted}>{CATEGORIES[l.category]}</span>
+              {l.quiet && <span className={c.pillAmber}>Тихий лот</span>}
+              {l.demo && <span className={c.pillMuted}>Тестовый</span>}
+              {l.status === "withdrawn" && <span className={c.pillMuted}>Снято</span>}
             </div>
-          ) : (
-            <InquiryForm id={l.id} kind={l.kind} onRequest={l.onRequest} />
-          )
-        )}
-        {assignedToMe && (
-          <div className={c.verifyBanner}>
-            <span className={c.verifyTitle}>Вы назначены экспертом по этому лоту</span>
-            <Link href="/expert" style={{ textDecoration: "underline", color: "var(--accent)", fontSize: 13 }}>
-              Открыть кабинет эксперта →
-            </Link>
-          </div>
-        )}
 
-        {l.status !== "withdrawn" && (mine || isCouncil) && (
-          <ConfirmForm
-            action={withdrawListing}
-            fields={[{ name: "id", value: l.id }]}
-            label={mine ? (l.status === "active" ? "Снять с витрины" : "Отозвать лот") : "Снять (совет)"}
-            confirmText="Лот уйдёт с витрины."
-            className={s.backBtn}
-          />
-        )}
-      </article>
+            <h1 className={c.itemTitle} style={{ fontSize: "clamp(26px, 3.2vw, 34px)" }}>
+              {l.title}
+            </h1>
+
+            {canSeeDetails ? (
+              <>
+                <div className={c.itemPrice}>{priceText}</div>
+                <p className={c.cardMeta}>
+                  {l.country}, {l.city} · {isOffer ? "Продавец" : "Ищет"}: {l.authorPseudonym}
+                </p>
+              </>
+            ) : (
+              <p className={c.teaserNote}>Цена, город, описание и детали вещи откроются после подтверждения участия.</p>
+            )}
+
+            {l.quiet && <p className={s.hint}>Закрытый каталог: лот виден только вам, совету и назначенному эксперту.</p>}
+            {l.status === "pending" && (
+              <p className={s.hint}>На проверке у экспертного совета. Лот появится на витрине после решения, обычно в течение суток.</p>
+            )}
+            {l.status === "rejected" && (
+              <div className={c.dangerBox}>
+                <span className={c.cardCat} style={{ color: "var(--danger)" }}>
+                  Совет вернул лот на доработку
+                </span>
+                <p className={c.itemText}>{l.rejectReason}</p>
+              </div>
+            )}
+
+            {assignedToMe && (
+              <div className={c.verifyBanner} style={{ marginBottom: 0 }}>
+                <span className={c.verifyTitle}>Вы назначены экспертом по этому лоту</span>
+                <Link href="/expert" style={{ textDecoration: "underline", color: "var(--accent)", fontSize: 13 }}>
+                  Открыть кабинет эксперта →
+                </Link>
+              </div>
+            )}
+
+            {l.status === "active" &&
+              !mine &&
+              !assignedToMe &&
+              (l.demo ? (
+                <p className={c.teaserNote}>Демонстрационный лот для примера оформления витрины. Отклик по нему отправить нельзя.</p>
+              ) : me.status !== "active" ? (
+                <VerifyNotice me={me} action="откликнуться" next={`/club/item/${l.id}`} />
+              ) : existing ? (
+                <div className={c.verifyBanner} style={{ marginBottom: 0 }}>
+                  <span className={c.verifyTitle}>Вы уже отправили отклик по этому лоту</span>
+                  <p>Текущий этап: {PARTY_STAGES[stageOf(existing)].title}.</p>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 18px", fontSize: 13 }}>
+                    <Link href={`/club/deals/${existing.id}`} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                      Открыть вашу сделку →
+                    </Link>
+                    <span style={{ color: "var(--ink-2)" }}>
+                      <CuratorContact />
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <InquiryForm id={l.id} kind={l.kind} onRequest={l.onRequest} />
+              ))}
+
+            {(mine || isCouncil) && l.status !== "withdrawn" && (
+              <div className={c.myLotActions} style={{ paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                {mine && me.status === "active" && (
+                  <Link href={`/club/item/${l.id}/edit`} className={l.status === "rejected" ? c.actionBtnPrimary : c.actionBtn}>
+                    {l.status === "rejected" ? "Исправить и отправить снова" : "Исправить"}
+                  </Link>
+                )}
+                <ConfirmForm
+                  action={withdrawListing}
+                  fields={[{ name: "id", value: l.id }]}
+                  label={mine ? (l.status === "active" ? "Снять с витрины" : "Отозвать лот") : "Снять (совет)"}
+                  confirmText="Лот уйдёт с витрины."
+                  className={c.actionBtnDanger}
+                  inline
+                />
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
     </>
   );
 }
