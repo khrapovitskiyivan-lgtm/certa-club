@@ -33,10 +33,17 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <ClubHeader me={me} />
-      <div className={s.narrow} style={{ margin: 0 }}>
+      <div className={c.formWrap}>
         <BackLink href={`/club/item/${l.id}`} label="К лоту" />
         <h1 className={s.title}>Исправить лот</h1>
-        {l.rejectReason && <p className={s.formError}>Совет вернул лот: {l.rejectReason}</p>}
+        {l.rejectReason && (
+          <div className={c.dangerBox} style={{ marginBottom: 14 }}>
+            <span className={c.cardCat} style={{ color: "var(--danger)" }}>
+              Замечание совета
+            </span>
+            <p className={c.itemText}>{l.rejectReason}</p>
+          </div>
+        )}
         <p className={s.lead}>
           {isCouncil ? "Изменения сразу появятся на витрине." : "После сохранения лот снова уйдёт на проверку экспертного совета. Обычно решение в течение суток."}
         </p>

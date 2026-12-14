@@ -45,105 +45,126 @@ async function Content() {
   return (
     <>
       <AppHeader me={me} area="club" />
-      <div className={s.narrow} style={{ margin: 0 }}>
+      <div className={c.formWrap}>
         <BackLink href={isCouncil ? "/council" : "/club"} label={isCouncil ? "Кабинет совета" : "Витрина"} />
         <h1 className={s.title}>Пароль и вход</h1>
-        <p className={s.lead}>Новый пароль для входа по почте ({me.email}).</p>
-        <ChangePasswordForm hasPassword={Boolean(me.passwordHash)} email={me.email} />
+        <p className={s.lead}>Настройки входа для аккаунта {me.email}.</p>
 
-        {isCouncil && (
-          <section style={{ marginTop: 48 }}>
-            <h2 className={s.title} style={{ fontSize: 24 }}>
-              Код подтверждения совета
-            </h2>
-            {me.totpEnabledAt ? (
-              <p className={s.lead}>
-                Подключён {fmtDate(me.totpEnabledAt)}. Осталось одноразовых резервных кодов:{" "}
-                {(me.totpRecoveryHashes ?? []).length}. Если телефон потерян, сбросить защиту может второй член совета в
-                разделе «Участники».
+        <div className={c.cardStack}>
+          <section className={c.surfaceCard}>
+            <div className={c.cardHead}>
+              <h2 className={c.itemTitle} style={{ fontSize: 22 }}>
+                Пароль и почта
+              </h2>
+              <span className={me.passwordHash ? c.pillAccent : c.pillAmber}>
+                {me.passwordHash ? "Пароль задан" : "Пароль не задан"}
+              </span>
+            </div>
+            <ChangePasswordForm hasPassword={Boolean(me.passwordHash)} email={me.email} />
+          </section>
+
+          {isCouncil && (
+            <section className={c.surfaceCard}>
+              <div className={c.cardHead}>
+                <h2 className={c.itemTitle} style={{ fontSize: 22 }}>
+                  Код подтверждения совета (2FA)
+                </h2>
+                <span className={me.totpEnabledAt ? c.pillAccent : c.pillAmber}>
+                  {me.totpEnabledAt ? `Подключён · кодов: ${(me.totpRecoveryHashes ?? []).length}` : "Не настроен"}
+                </span>
+              </div>
+              {me.totpEnabledAt ? (
+                <p className={c.cardMeta}>
+                  Подключён {fmtDate(me.totpEnabledAt)}. Если телефон потерян, сбросить защиту может второй член совета в разделе «Участники».
+                </p>
+              ) : (
+                <p className={c.cardMeta}>
+                  <Link href="/council/unlock" style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                    Подключите 6-значный код
+                  </Link>
+                  , чтобы открывать кабинет совета с любого устройства без привязки к одному телефону или компьютеру.
+                </p>
+              )}
+            </section>
+          )}
+
+          <section className={c.surfaceCard}>
+            <div className={c.cardHead}>
+              <h2 className={c.itemTitle} style={{ fontSize: 22 }}>
+                Быстрый вход по Face ID и устройства
+              </h2>
+              <span className={c.pillMuted}>Устройств: {credentials.length}</span>
+            </div>
+            <p className={c.cardMeta}>
+              Ключ на устройстве позволяет входить в один тап без ввода пароля и кода. Работает в Safari на iPhone, Chrome на Android и Windows Hello.
+            </p>
+            {credentials.length > 0 ? (
+              <div>
+                {credentials.map((cred) => (
+                  <div key={cred.id} className={c.deviceRow}>
+                    <div>
+                      <div style={{ fontSize: 15, fontWeight: 500 }}>{cred.label ?? "Ключ устройства"}</div>
+                      <div className={s.hint} style={{ margin: 0 }}>
+                        Добавлен {fmtDate(cred.createdAt)}
+                      </div>
+                    </div>
+                    {canDeletePasskey && (
+                      <ConfirmForm
+                        action={deleteOwnPasskeyAction}
+                        fields={[{ name: "id", value: cred.id }]}
+                        label="Удалить"
+                        confirmText="Удалить ключ с этого устройства?"
+                        className={c.actionBtnDanger}
+                        inline
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className={s.hint}>Ключи устройств ещё не добавлены.</p>
+            )}
+
+            {canEnrollPasskey ? (
+              <Enroll />
+            ) : isCouncil && !strong ? (
+              <p className={s.hint}>
+                Чтобы добавить или удалить ключ на устройстве, сначала{" "}
+                <Link href="/council/unlock" style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                  подтвердите вход в совет
+                </Link>{" "}
+                6-значным кодом.
               </p>
             ) : (
-              <p className={s.lead}>
-                Ещё не настроен. <Link href="/council/unlock">Подключите 6-значный код</Link>, чтобы открывать кабинет
-                совета с любого устройства без привязки к одному телефону или компьютеру.
+              <p className={s.hint}>
+                Новый ключ можно добавить в течение 10 минут после входа:{" "}
+                <Link href="/login" style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                  войдите заново
+                </Link>{" "}
+                и вернитесь на эту страницу.
               </p>
             )}
           </section>
-        )}
 
-        <section style={{ marginTop: 48 }}>
-          <h2 className={s.title} style={{ fontSize: 24 }}>
-            Быстрый вход по Face ID и устройства
-          </h2>
-          <p className={s.lead}>
-            Ключ на устройстве позволяет входить в один тап без ввода пароля и кода. Работает в Safari на iPhone, Chrome на
-            Android и Windows Hello.
-          </p>
-          {credentials.length > 0 ? (
-            <ul style={{ listStyle: "none", padding: 0, margin: "12px 0 20px", borderTop: "1px solid var(--line)" }}>
-              {credentials.map((cred) => (
-                <li
-                  key={cred.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "10px 0",
-                    borderBottom: "1px solid var(--line)",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 15 }}>{cred.label ?? "Ключ устройства"}</div>
-                    <div className={s.hint} style={{ margin: 0 }}>
-                      Добавлен {fmtDate(cred.createdAt)}
-                    </div>
-                  </div>
-                  {canDeletePasskey && (
-                    <ConfirmForm
-                      action={deleteOwnPasskeyAction}
-                      fields={[{ name: "id", value: cred.id }]}
-                      label="Удалить"
-                      confirmText="Удалить ключ с этого устройства?"
-                      className={s.backBtn}
-                      inline
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={s.hint}>Ключи устройств ещё не добавлены.</p>
-          )}
-
-          {canEnrollPasskey ? (
-            <Enroll />
-          ) : isCouncil && !strong ? (
-            <p className={s.hint}>
-              Чтобы добавить или удалить ключ на устройстве, сначала <Link href="/council/unlock">подтвердите вход в совет</Link>{" "}
-              6-значным кодом.
+          <section className={`${c.surfaceCard} ${c.surfaceCardDanger}`}>
+            <div className={c.cardHead}>
+              <h2 className={c.itemTitle} style={{ fontSize: 22 }}>
+                Все устройства
+              </h2>
+              <span className={c.pillDanger}>Экстренный выход</span>
+            </div>
+            <p className={c.cardMeta}>
+              {isCouncil
+                ? "Если телефон или компьютер потерян, выйдите из клуба везде. Войти заново можно по почте, паролю и 6-значному коду (или резервному коду)."
+                : "Если телефон или компьютер потерян, выйдите из клуба везде. Войти заново можно по почте и паролю."}
             </p>
-          ) : (
-            <p className={s.hint}>
-              Новый ключ можно добавить в течение 10 минут после входа: <Link href="/login">войдите заново</Link> и
-              вернитесь на эту страницу.
-            </p>
-          )}
-        </section>
-
-        <h2 className={s.title} style={{ fontSize: 24, marginTop: 48 }}>
-          Все устройства
-        </h2>
-        <p className={s.lead}>
-          {isCouncil
-            ? "Если телефон или компьютер потерян, выйдите из клуба везде. Войти заново можно по почте, паролю и 6-значному коду (или резервному коду)."
-            : "Если телефон или компьютер потерян, выйдите из клуба везде. Войти заново можно по почте и паролю."}
-        </p>
-        <form action={logoutEverywhere}>
-          <button type="submit" className={s.backBtn}>
-            Выйти на всех устройствах
-          </button>
-        </form>
+            <form action={logoutEverywhere}>
+              <button type="submit" className={c.actionBtnDanger}>
+                Выйти на всех устройствах
+              </button>
+            </form>
+          </section>
+        </div>
       </div>
     </>
   );

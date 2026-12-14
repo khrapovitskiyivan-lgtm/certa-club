@@ -48,22 +48,33 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   return (
     <>
       <ClubHeader me={me} />
-      <div className={s.narrow} style={{ margin: 0 }}>
+      <div className={c.formWrap}>
         <BackLink href={next} label="Назад" />
-        <p className={c.cardCat}>Кабинет верификации</p>
         {me.status === "active" && (
-          <>
+          <section className={c.surfaceCard}>
+            <div className={c.cardHead}>
+              <span className={c.cardCat}>Кабинет верификации</span>
+              <span className={c.pillAccent}>Подтверждено</span>
+            </div>
             <h1 className={s.title}>Участие подтверждено</h1>
-            <p className={s.lead}>Вы можете размещать лоты и откликаться на них.</p>
-            <Link href={next} className={s.submit} style={{ display: "inline-block", textAlign: "center" }}>
-              Продолжить
-            </Link>
-          </>
+            <p className={s.lead} style={{ marginBottom: 4 }}>
+              Вы можете размещать лоты, видеть цены и города и откликаться через куратора.
+            </p>
+            <div>
+              <Link href={next} className={c.actionBtnPrimary}>
+                Продолжить →
+              </Link>
+            </div>
+          </section>
         )}
         {me.status === "kyc_submitted" && (
-          <>
+          <section className={`${c.surfaceCard} ${c.surfaceCardAction}`}>
+            <div className={c.cardHead}>
+              <span className={c.cardCat}>Кабинет верификации</span>
+              <span className={c.pillAmber}>На рассмотрении · 1–2 дня</span>
+            </div>
             <h1 className={s.title}>Верификация на рассмотрении</h1>
-            <p className={s.lead}>
+            <p className={s.lead} style={{ marginBottom: 4 }}>
               Экспертный совет рассматривает заявку (обычно 1–2 рабочих дня). Когда участие будет подтверждено, вы сможете {goal}. Сейчас открыт предпросмотр каталога.
             </p>
             {v && (
@@ -74,25 +85,31 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
                 <dd>{fmt(v.submittedAt)}</dd>
               </dl>
             )}
-            <p className={s.hint} style={{ marginBottom: 18 }}>
+            <p className={s.hint}>
               <CuratorContact />
             </p>
-            <Link href={next} className={s.backBtn}>
-              Вернуться
-            </Link>
-          </>
+            <div>
+              <Link href={next} className={c.actionBtn}>
+                Вернуться →
+              </Link>
+            </div>
+          </section>
         )}
         {me.status === "awaiting_kyc" && (
-          <>
+          <section className={c.surfaceCard}>
+            <div className={c.cardHead}>
+              <span className={c.cardCat}>Кабинет верификации</span>
+              <span className={c.pillMuted}>Ожидает подтверждения</span>
+            </div>
             <h1 className={s.title}>Верификация</h1>
-            <p className={s.lead}>
+            <p className={s.lead} style={{ marginBottom: 4 }}>
               Чтобы {goal}, подтвердите личность. Мы не спрашиваем о составе активов и доходах; проверка проходит один раз через личную встречу/видеозвонок с куратором или через вашего агента.
             </p>
             <VerifyForm next={next} />
-            <p className={s.hint} style={{ marginTop: 18 }}>
+            <p className={s.hint}>
               <CuratorContact />
             </p>
-          </>
+          </section>
         )}
       </div>
     </>

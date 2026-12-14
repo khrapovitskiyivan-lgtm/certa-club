@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentMember } from "@/server/auth";
@@ -30,9 +31,17 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
   return (
     <>
       <ClubHeader me={me} />
-      <div className={s.narrow} style={{ margin: 0 }}>
+      <div className={c.formWrap}>
         <BackLink href={kind === "offer" ? "/club" : "/club?tab=requests"} label="Витрина" />
-        <h1 className={s.title}>{kind === "offer" ? "Предложить" : "Ищу"}</h1>
+        <div className={c.modeTabs} role="tablist" aria-label="Формат размещения">
+          <Link href="/club/new?kind=offer" className={kind === "offer" ? c.modeTabActive : c.modeTab}>
+            Предложить вещь
+          </Link>
+          <Link href="/club/new?kind=request" className={kind === "request" ? c.modeTabActive : c.modeTab}>
+            Ищу в клубе
+          </Link>
+        </div>
+        <h1 className={s.title}>{kind === "offer" ? "Предложить вещь" : "Разместить запрос"}</h1>
         <p className={s.lead}>
           {kind === "offer"
             ? "Участники увидят вещь под вашим псевдонимом. Имя раскрывается только с вашего согласия, на этапе сделки."
