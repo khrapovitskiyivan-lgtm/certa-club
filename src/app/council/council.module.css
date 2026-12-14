@@ -27,14 +27,14 @@
 }
 
 .section {
-  margin-bottom: 64px;
+  margin-bottom: 56px;
 }
 
 .h2 {
   font-family: var(--font-serif), serif;
   font-weight: 500;
   font-size: 28px;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
@@ -45,9 +45,15 @@
   margin-left: 6px;
 }
 
+.cardList {
+  display: grid;
+  gap: 16px;
+}
+
 .card {
-  padding: 24px 0 28px;
-  border-bottom: 1px solid var(--line);
+  background: #faf7f1;
+  border: 1px solid var(--line);
+  padding: 18px;
 }
 
 .cardHead {
@@ -119,7 +125,6 @@
   .inline {
     grid-template-columns: 1fr;
   }
-  /* Таблицы на телефоне: каждая строка становится карточкой */
   .table,
   .table tbody,
   .table tr,
@@ -215,7 +220,7 @@
   }
 }
 
-/* Решение с выбором и уточнением: подтверждение участия, этап сделки. */
+/* Решение с выбором и уточнением */
 .approve {
   display: flex;
   flex-wrap: wrap;
@@ -231,12 +236,12 @@
   margin-top: 18px;
 }
 
-/* Вкладки кабинета: как вкладки витрины, на телефоне мельче и с переносом. */
+/* Вкладки кабинета */
 .tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 28px;
-  margin: 8px 0 8px;
+  margin: 8px 0 24px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -259,5 +264,394 @@
   .tab,
   .tabActive {
     font-size: 20px;
+  }
+}
+
+/* Фильтры, карточки сделок и 6-шаговый прогресс этапов */
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.chip,
+.chipActive {
+  border: 1px solid var(--line);
+  background: #faf7f1;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 6px 12px;
+  text-decoration: none;
+  line-height: 1.2;
+}
+
+.chipActive {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f3efe7;
+}
+
+.dealCard {
+  background: #faf7f1;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.dealNew {
+  border-left-color: #9e9382;
+}
+
+.dealDispute {
+  border-left-color: var(--danger);
+}
+
+.dealTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.dealTitle {
+  font-family: var(--font-serif), serif;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.15;
+  margin-bottom: 4px;
+}
+
+.dealMeta {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.pill,
+.pillStage,
+.pillNew,
+.pillDispute,
+.pillCouncil,
+.pillExpert,
+.pillMuted {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pillStage {
+  background: rgba(47, 58, 51, 0.09);
+  border-color: rgba(47, 58, 51, 0.35);
+  color: var(--accent);
+}
+
+.pillNew {
+  background: rgba(122, 92, 56, 0.11);
+  border-color: rgba(122, 92, 56, 0.35);
+  color: #7a5c38;
+}
+
+.pillDispute {
+  background: rgba(138, 59, 46, 0.09);
+  border-color: rgba(138, 59, 46, 0.42);
+  color: var(--danger);
+}
+
+.pillCouncil {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f3efe7;
+}
+
+.pillExpert {
+  background: rgba(122, 92, 56, 0.11);
+  border-color: rgba(122, 92, 56, 0.35);
+  color: #7a5c38;
+}
+
+.pillMuted {
+  color: var(--ink-2);
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.stepItem,
+.stepDone,
+.stepCurrent,
+.stepCurrentNew,
+.stepCurrentDispute {
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  font-size: 10.5px;
+  line-height: 1.15;
+  color: var(--ink-2);
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
+}
+
+.stepBar {
+  height: 3px;
+  background: var(--line);
+}
+
+.stepDone {
+  color: var(--accent);
+}
+
+.stepDone .stepBar {
+  background: rgba(47, 58, 51, 0.55);
+}
+
+.stepCurrent,
+.stepCurrentNew,
+.stepCurrentDispute {
+  background: var(--accent);
+  color: #f3efe7;
+}
+
+.stepCurrentNew {
+  background: #7a5c38;
+}
+
+.stepCurrentDispute {
+  background: var(--danger);
+}
+
+.stepCurrent .stepBar,
+.stepCurrentNew .stepBar,
+.stepCurrentDispute .stepBar {
+  background: #f3efe7;
+}
+
+.partiesGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.partyBox {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  font-size: 13px;
+  display: grid;
+  gap: 2px;
+}
+
+.partyRole {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.partyPseudo {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.partySub {
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.dealComment {
+  background: var(--bg);
+  border-left: 2px solid var(--line);
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.disputeBox {
+  border: 1px solid rgba(138, 59, 46, 0.45);
+  background: rgba(138, 59, 46, 0.08);
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--danger);
+  display: grid;
+  gap: 10px;
+}
+
+.stageBar {
+  display: grid;
+  grid-template-columns: 190px 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.niceSelect,
+.niceInput {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+}
+
+.saveBtn,
+.saveBtnDanger {
+  background: var(--accent);
+  color: #f3efe7;
+  border: 1px solid var(--accent);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 9px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.saveBtnDanger {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.drawer {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.drawer summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--ink);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+
+.drawer summary::-webkit-details-marker {
+  display: none;
+}
+
+.drawerMeta {
+  font-size: 12px;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.drawerBody {
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.dealFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+/* Карточки участников и приглашений */
+.memberList {
+  display: grid;
+  gap: 12px;
+}
+
+.memberCard {
+  background: #faf7f1;
+  border: 1px solid var(--line);
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.memberBlocked {
+  border-left: 3px solid var(--danger);
+}
+
+.memberTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.memberPseudo {
+  font-family: var(--font-serif), serif;
+  font-size: 21px;
+  line-height: 1.15;
+}
+
+.memberFull {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.memberSub {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.memberFoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.memberActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .dealCard {
+    padding: 15px 13px;
+  }
+  .stepper {
+    padding: 6px 4px;
+    gap: 3px;
+  }
+  .stepItem,
+  .stepDone,
+  .stepCurrent,
+  .stepCurrentNew,
+  .stepCurrentDispute {
+    font-size: 9.5px;
+  }
+  .partiesGrid,
+  .stageBar {
+    grid-template-columns: 1fr;
   }
 }

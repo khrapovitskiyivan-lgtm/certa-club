@@ -5,7 +5,17 @@ import { CATEGORIES, CURRENCIES, formatAmount, matchQuietToRequests } from "@/co
 import { fileUrl } from "@/core/upload";
 import type { Invite } from "@/core/invites";
 import { AGENT_TYPES } from "@/core/verification";
-import { allowedStages, CHECK_METHODS, DEAL_STAGES, EXPERTISE_STATUSES, EXPERTISE_VERDICTS, isOpenStage, SETTLEMENT_METHODS, stageOf } from "@/core/deal";
+import {
+  allowedStages,
+  CHECK_METHODS,
+  DEAL_STAGES,
+  EXPERTISE_STATUSES,
+  EXPERTISE_VERDICTS,
+  isOpenStage,
+  SETTLEMENT_METHODS,
+  stageOf,
+  type DealStage,
+} from "@/core/deal";
 import { councilRedirect, currentCouncil } from "@/server/auth";
 import { store, type Member } from "@/server/store";
 import Link from "next/link";
@@ -60,6 +70,15 @@ const fmtTime = (iso?: string) =>
       })
     : "";
 
+const OPEN_STEPS: { key: DealStage; short: string }[] = [
+  { key: "new", short: "Отклик" },
+  { key: "connected", short: "Связь" },
+  { key: "expertise", short: "Эксперт." },
+  { key: "contract", short: "Договор" },
+  { key: "payment", short: "Оплата" },
+  { key: "handover", short: "Передача" },
+];
+
 function verificationText(m: Member): string {
   const v = m.verification;
   if (!v) return "не отправлена";
@@ -68,12 +87,23 @@ function verificationText(m: Member): string {
 }
 
 // Контакты стороны сделки видит только совет: стороны друг друга не знают до договора.
-function Party({ label, pseudonym, m }: { label: string; pseudonym: string; m?: Member }) {
+function PartyBox({ roleLabel, pseudonym, m }: { roleLabel: string; pseudonym: string; m?: Member }) {
   return (
-    <>
-      <dt>{label}</dt>
-      <dd>{m ? `${pseudonym}: ${m.fullName}, ${m.phone}, ${m.email}` : pseudonym}</dd>
-    </>
+    <div className={c.partyBox}>
+      <span className={c.partyRole}>{roleLabel}</span>
+      <span className={c.partyPseudo}>{pseudonym}</span>
+      {m ? (
+        <span className={c.partySub}>
+          {m.fullName} ·{" "}
+          <a href={`tel:${m.phone}`} style={{ textDecoration: "underline" }}>
+            {m.phone}
+          </a>{" "}
+          · {m.email}
+        </span>
+      ) : (
+        <span className={c.partySub}>Контакты не найдены</span>
+      )}
+    </div>
   );
 }
 
@@ -82,6 +112,12 @@ function inviteStatus(i: Invite): string {
   if (i.usedAt) return "использовано";
   if (i.revokedAt) return "отозвано";
   return new Date(i.expiresAt).getTime() < Date.now() ? "истекло" : "ждёт";
+}
+
+function invitePillClass(status: string): string {
+  if (status === "ждёт") return c.pillNew;
+  if (status === "использовано") return c.pillStage;
+  return c.pillMuted;
 }
 
 // Вкладки через адрес (?tab=), без скриптов: действия формы возвращают на ту же вкладку.
@@ -118,9 +154,24 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
   const byId = new Map(members.map((m) => [m.id, m]));
   const pending = members.filter((m) => m.status === "kyc_submitted");
   const waitingKyc = members.filter((m) => m.status === "awaiting_kyc");
-  const raw = (await searchParams).tab;
-  const tab: Tab = raw === "people" || raw === "journal" ? raw : "work";
+
+  const sp = await searchParams;
+  const tab: Tab = sp.tab === "people" || sp.tab === "journal" ? sp.tab : "work";
+  const stageFilter = typeof sp.stage === "string" ? sp.stage : "all";
   const active = members.filter((m) => m.status === "active");
+
+  const disputeCount = openInquiries.filter((i) => i.dispute?.status === "open").length;
+  const stageCounts = new Map<DealStage, number>();
+  for (const x of openInquiries) {
+    const st = stageOf(x);
+    stageCounts.set(st, (stageCounts.get(st) ?? 0) + 1);
+  }
+  const filteredInquiries =
+    stageFilter === "dispute"
+      ? openInquiries.filter((i) => i.dispute?.status === "open")
+      : OPEN_STEPS.some((st) => st.key === stageFilter)
+        ? openInquiries.filter((i) => stageOf(i) === stageFilter)
+        : openInquiries;
 
   return (
     <>
@@ -149,246 +200,332 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
               На рассмотрении <span className={c.count}>{pending.length}</span>
             </h2>
             {pending.length === 0 && <p className={s.hint}>Новых заявок на верификацию нет.</p>}
-            {pending.map((m) => (
-              <article key={m.id} className={c.card}>
-                <div className={c.cardHead}>
-                  <div>
-                    <p className={c.name}>{m.fullName}</p>
-                    <p className={s.hint}>
-                      Псевдоним {m.pseudonym} · приглашение на имя {m.invitedAs} · {fmt(m.createdAt)}
-                    </p>
-                  </div>
-                  <form action={approveMember} className={c.approve}>
-                    <input type="hidden" name="id" value={m.id} />
-                    <select name="checkMethod" className={s.select} defaultValue="" required aria-label="Как проверена личность">
-                      <option value="" disabled>
-                        Как проверена личность
-                      </option>
-                      {Object.entries(CHECK_METHODS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
+            <div className={c.cardList}>
+              {pending.map((m) => (
+                <article key={m.id} className={c.card}>
+                  <div className={c.cardHead}>
+                    <div>
+                      <p className={c.name}>{m.fullName}</p>
+                      <p className={s.hint}>
+                        Псевдоним {m.pseudonym} · приглашение на имя {m.invitedAs} · {fmt(m.createdAt)}
+                      </p>
+                    </div>
+                    <form action={approveMember} className={c.approve}>
+                      <input type="hidden" name="id" value={m.id} />
+                      <select name="checkMethod" className={s.select} defaultValue="" required aria-label="Как проверена личность">
+                        <option value="" disabled>
+                          Как проверена личность
                         </option>
-                      ))}
-                    </select>
-                    <input name="checkNote" className={s.input} placeholder="Уточнение (необязательно)" maxLength={300} />
-                    <button type="submit" className={s.submit}>
-                      Подтвердить участие
-                    </button>
-                  </form>
-                </div>
-                <dl className={c.dl}>
-                  <dt>Почта</dt>
-                  <dd>{m.email}</dd>
-                  <dt>Телефон</dt>
-                  <dd>{m.phone}</dd>
-                  <dt>Город</dt>
-                  <dd>{m.city}</dd>
-                  <dt>Род занятий</dt>
-                  <dd>{m.occupation}</dd>
-                  {m.about && (
-                    <>
-                      <dt>О себе</dt>
-                      <dd>{m.about}</dd>
-                    </>
-                  )}
-                  <dt>Верификация</dt>
-                  <dd>{verificationText(m)}</dd>
-                </dl>
-              </article>
-            ))}
+                        {Object.entries(CHECK_METHODS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                      <input name="checkNote" className={s.input} placeholder="Уточнение (необязательно)" maxLength={300} />
+                      <button type="submit" className={s.submit}>
+                        Подтвердить участие
+                      </button>
+                    </form>
+                  </div>
+                  <dl className={c.dl}>
+                    <dt>Почта</dt>
+                    <dd>{m.email}</dd>
+                    <dt>Телефон</dt>
+                    <dd>{m.phone}</dd>
+                    <dt>Город</dt>
+                    <dd>{m.city}</dd>
+                    <dt>Род занятий</dt>
+                    <dd>{m.occupation}</dd>
+                    {m.about && (
+                      <>
+                        <dt>О себе</dt>
+                        <dd>{m.about}</dd>
+                      </>
+                    )}
+                    <dt>Верификация</dt>
+                    <dd>{verificationText(m)}</dd>
+                  </dl>
+                </article>
+              ))}
+            </div>
           </section>
 
           <section className={c.section}>
             <h2 className={c.h2}>
               Отклики и сделки <span className={c.count}>{openInquiries.length}</span>
             </h2>
-            {openInquiries.length === 0 && <p className={s.hint}>Открытых откликов и сделок нет.</p>}
-            {openInquiries.map((i) => {
-              const stage = stageOf(i);
-              return (
-                <article key={i.id} className={c.card}>
-                  <p className={c.name}>
-                    <Link href={`/club/item/${i.listingId}`}>«{i.listingTitle}»</Link>
-                  </p>
-                  <p className={s.hint}>
-                    {fmtTime(i.createdAt)} · {i.listingKind === "offer" ? "запрос по лоту" : "«есть у меня»"} · {DEAL_STAGES[stage]}
-                    {i.stageAt ? ` с ${fmtTime(i.stageAt)}` : ""} ·{" "}
-                    <Link href={`/club/deals/${i.id}`} style={{ textDecoration: "underline", color: "var(--accent)" }}>
-                      Карточка сделки →
-                    </Link>
-                  </p>
-                  <dl className={c.dl}>
-                    <Party label={i.listingKind === "offer" ? "Покупатель" : "Продавец"} pseudonym={i.fromPseudonym} m={byId.get(i.fromId)} />
-                    <Party label={i.listingKind === "offer" ? "Продавец" : "Покупатель"} pseudonym={i.authorPseudonym} m={byId.get(i.authorId)} />
-                    {i.message && (
-                      <>
-                        <dt>Комментарий</dt>
-                        <dd>{i.message}</dd>
-                      </>
-                    )}
-                  </dl>
-                  {/* Ключ по сохранённым значениям: после действия React сбрасывает форму, новая форма берёт свежие значения. */}
-                  <form key={`${stage}|${i.rev ?? 0}|${i.note ?? ""}`} action={updateDealAction} className={c.approve}>
-                    <input type="hidden" name="id" value={i.id} />
-                    <input type="hidden" name="expectedStage" value={stage} />
-                    <input type="hidden" name="rev" value={i.rev ?? 0} />
-                    <select name="stage" className={s.select} defaultValue={stage} aria-label="Этап сделки">
-                      {/* Только допустимые переходы: соседние этапы и отмена. */}
-                      {allowedStages(stage).map((k) => (
-                        <option key={k} value={k}>
-                          {DEAL_STAGES[k]}
-                        </option>
-                      ))}
-                    </select>
-                    <input name="note" className={s.input} defaultValue={i.note ?? ""} placeholder="Заметка куратора" maxLength={1000} />
-                    <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
-                      Сохранить
-                    </button>
-                  </form>
 
-                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
-                    {i.expertise ? (
-                      <div style={{ display: "grid", gap: 4, marginBottom: 10 }}>
-                        <p className={s.hint}>
-                          Экспертиза: {i.expertise.expertName} · {EXPERTISE_STATUSES[i.expertise.status]}
+            {openInquiries.length > 0 && (
+              <div className={c.filterBar} role="group" aria-label="Фильтр сделок по этапам">
+                <Link href="/council" className={stageFilter === "all" ? c.chipActive : c.chip}>
+                  Все ({openInquiries.length})
+                </Link>
+                {disputeCount > 0 && (
+                  <Link href="/council?stage=dispute" className={stageFilter === "dispute" ? c.chipActive : c.chip}>
+                    Спор ({disputeCount})
+                  </Link>
+                )}
+                {OPEN_STEPS.map((st) => {
+                  const n = stageCounts.get(st.key) ?? 0;
+                  if (n === 0) return null;
+                  return (
+                    <Link key={st.key} href={`/council?stage=${st.key}`} className={stageFilter === st.key ? c.chipActive : c.chip}>
+                      {st.short} ({n})
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+
+            {openInquiries.length === 0 && <p className={s.hint}>Открытых откликов и сделок нет.</p>}
+            {openInquiries.length > 0 && filteredInquiries.length === 0 && (
+              <p className={s.hint}>На выбранном этапе сделок сейчас нет.</p>
+            )}
+
+            <div className={c.cardList}>
+              {filteredInquiries.map((i) => {
+                const stage = stageOf(i);
+                const stepIdx = Math.max(
+                  0,
+                  OPEN_STEPS.findIndex((st) => st.key === stage),
+                );
+                const hasDispute = i.dispute?.status === "open";
+                const cardClass = [c.dealCard, hasDispute ? c.dealDispute : stage === "new" ? c.dealNew : ""].filter(Boolean).join(" ");
+                const pillClass = hasDispute ? c.pillDispute : stage === "new" ? c.pillNew : c.pillStage;
+                const pillText = hasDispute ? `Пауза · Спор (Этап ${stepIdx + 1})` : `Этап ${stepIdx + 1} из 6 · ${DEAL_STAGES[stage]}`;
+
+                return (
+                  <article key={i.id} className={cardClass}>
+                    <div className={c.dealTop}>
+                      <div>
+                        <p className={c.dealTitle}>
+                          <Link href={`/club/item/${i.listingId}`}>«{i.listingTitle}»</Link>
                         </p>
-                        {i.expertise.declineReason && (
-                          <p className={s.hint}>Причина отклонения: {i.expertise.declineReason}</p>
-                        )}
-                        {i.expertise.intakeNote && (
-                          <p className={s.hint}>Приём вещи: {i.expertise.intakeNote}</p>
-                        )}
-                        {i.expertise.verdict && (
-                          <p style={{ fontSize: 13 }}>
-                            Вердикт: {EXPERTISE_VERDICTS[i.expertise.verdict]}
-                            {i.expertise.summary ? ` — ${i.expertise.summary}` : ""}
-                          </p>
-                        )}
-                        {i.expertise.reportDoc && (
-                          <p className={s.hint}>
-                            <a href={fileUrl(i.expertise.reportDoc.key)} style={{ textDecoration: "underline" }}>
-                              Скачать заключение: {i.expertise.reportDoc.name}
-                            </a>
-                          </p>
-                        )}
+                        <p className={c.dealMeta}>
+                          {fmtTime(i.createdAt)} · {i.listingKind === "offer" ? "запрос по лоту" : "«есть у меня»"}
+                        </p>
                       </div>
-                    ) : (
-                      <p className={s.hint} style={{ marginBottom: 8 }}>
-                        Эксперт ещё не назначен.
-                      </p>
+                      <span className={pillClass}>{pillText}</span>
+                    </div>
+
+                    <div className={c.stepper} aria-label="Этапы сделки">
+                      {OPEN_STEPS.map((st, idx) => {
+                        const cls =
+                          idx < stepIdx
+                            ? c.stepDone
+                            : idx === stepIdx
+                              ? hasDispute
+                                ? c.stepCurrentDispute
+                                : stage === "new"
+                                  ? c.stepCurrentNew
+                                  : c.stepCurrent
+                              : c.stepItem;
+                        return (
+                          <div key={st.key} className={cls}>
+                            <div className={c.stepBar} />
+                            <span>{st.short}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {hasDispute && i.dispute && (
+                      <div className={c.disputeBox}>
+                        <p>
+                          <strong>Открыт спор / пауза:</strong> {i.dispute.reason}
+                        </p>
+                        <form action={resolveDisputeAction} className={c.approve}>
+                          <input type="hidden" name="inquiryId" value={i.id} />
+                          <input
+                            name="resolution"
+                            className={c.niceInput}
+                            placeholder="Решение совета (минимум 5 символов)"
+                            maxLength={1000}
+                            required
+                            style={{ flex: "1 1 200px", borderColor: "rgba(138, 59, 46, 0.4)" }}
+                          />
+                          <button type="submit" className={c.saveBtnDanger}>
+                            Закрыть спор
+                          </button>
+                        </form>
+                      </div>
                     )}
-                    <form action={assignExpertAction} className={c.approve}>
-                      <input type="hidden" name="inquiryId" value={i.id} />
-                      <select
-                        name="expertMemberId"
-                        className={s.select}
-                        defaultValue={i.expertise?.expertMemberId ?? ""}
-                        required
-                        aria-label="Назначить эксперта"
-                      >
-                        <option value="" disabled>
-                          Выберите эксперта
-                        </option>
-                        {active
-                          .filter(
-                            (x) =>
-                              !x.blockedAt &&
-                              (x.role === "expert" || x.role === "council") &&
-                              x.id !== i.authorId &&
-                              x.id !== i.fromId &&
-                              byId.get(i.authorId)?.invitedByMemberId !== x.id &&
-                              byId.get(i.fromId)?.invitedByMemberId !== x.id,
-                          )
-                          .map((x) => (
-                            <option key={x.id} value={x.id}>
-                              {x.pseudonym} ({x.fullName}){x.role === "expert" ? " · эксперт" : " · совет"}
-                            </option>
-                          ))}
+
+                    <div className={c.partiesGrid}>
+                      <PartyBox roleLabel={i.listingKind === "offer" ? "Покупатель" : "Продавец"} pseudonym={i.fromPseudonym} m={byId.get(i.fromId)} />
+                      <PartyBox roleLabel={i.listingKind === "offer" ? "Продавец" : "Покупатель"} pseudonym={i.authorPseudonym} m={byId.get(i.authorId)} />
+                    </div>
+
+                    {i.message && (
+                      <div className={c.dealComment}>
+                        <span className={s.hint}>Сообщение стороны: </span>
+                        {i.message}
+                      </div>
+                    )}
+
+                    {/* Ключ по сохранённым значениям: после действия React сбрасывает форму, новая форма берёт свежие значения. */}
+                    <form key={`${stage}|${i.rev ?? 0}|${i.note ?? ""}`} action={updateDealAction} className={c.stageBar}>
+                      <input type="hidden" name="id" value={i.id} />
+                      <input type="hidden" name="expectedStage" value={stage} />
+                      <input type="hidden" name="rev" value={i.rev ?? 0} />
+                      <select name="stage" className={c.niceSelect} defaultValue={stage} aria-label="Этап сделки">
+                        {/* Только допустимые переходы: соседние этапы и отмена. */}
+                        {allowedStages(stage).map((k) => (
+                          <option key={k} value={k}>
+                            {DEAL_STAGES[k]}
+                          </option>
+                        ))}
                       </select>
-                      <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
-                        {i.expertise ? "Переназначить эксперта" : "Назначить эксперта"}
+                      <input name="note" className={c.niceInput} defaultValue={i.note ?? ""} placeholder="Заметка куратора" maxLength={1000} />
+                      <button type="submit" className={c.saveBtn}>
+                        Сохранить
                       </button>
                     </form>
-                  </div>
 
-                  {i.dispute?.status === "open" && (
-                    <div style={{ marginTop: 14, padding: "12px 14px", border: "1px solid var(--danger)", display: "grid", gap: 8 }}>
-                      <p style={{ fontSize: 13, color: "var(--danger)" }}>
-                        Открыт спор / пауза по сделке: {i.dispute.reason}
-                      </p>
-                      <form action={resolveDisputeAction} className={c.approve}>
-                        <input type="hidden" name="inquiryId" value={i.id} />
-                        <input name="resolution" className={s.input} placeholder="Решение совета (минимум 5 символов)" maxLength={1000} required />
-                        <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
-                          Закрыть спор
-                        </button>
-                      </form>
-                    </div>
-                  )}
-
-                  <details style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
-                    <summary className={s.hint} style={{ cursor: "pointer", color: "var(--ink)" }}>
-                      Условия и документы сделки
-                      {i.terms?.agreedAmount ? ` · ${formatAmount(i.terms.agreedAmount, i.terms.agreedCurrency ?? "RUB")}` : ""}
-                      {i.docs?.length ? ` · документов: ${i.docs.length}` : ""}
-                    </summary>
-                    <form key={`terms-${i.rev ?? 0}`} action={updateDealTermsAction} style={{ display: "grid", gap: 10, marginTop: 12 }}>
-                      <input type="hidden" name="inquiryId" value={i.id} />
-                      <div className={c.approve}>
-                        <input
-                          name="agreedAmount"
-                          className={s.input}
-                          defaultValue={i.terms?.agreedAmount ?? ""}
-                          placeholder="Согласованная цена (цифры)"
-                          inputMode="numeric"
-                        />
-                        <select name="agreedCurrency" className={s.select} defaultValue={i.terms?.agreedCurrency ?? "RUB"} aria-label="Валюта">
-                          {Object.entries(CURRENCIES).map(([k, sym]) => (
-                            <option key={k} value={k}>
-                              {k} ({sym})
-                            </option>
-                          ))}
-                        </select>
-                        <select name="settlementMethod" className={s.select} defaultValue={i.terms?.settlementMethod ?? ""} aria-label="Способ расчёта">
-                          <option value="">Способ расчёта не выбран</option>
-                          {Object.entries(SETTLEMENT_METHODS).map(([k, v]) => (
-                            <option key={k} value={k}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <input
-                        name="expertiseCostNote"
-                        className={s.input}
-                        defaultValue={i.terms?.expertiseCostNote ?? ""}
-                        placeholder="Оплата экспертизы до осмотра (кто платит и кто возмещает при провале)"
-                        maxLength={500}
-                      />
-                      <input
-                        name="settlementNote"
-                        className={s.input}
-                        defaultValue={i.terms?.settlementNote ?? ""}
-                        placeholder="Уточнение по банку / расчёту"
-                        maxLength={300}
-                      />
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
-                        <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
-                          Сохранить условия
-                        </button>
-                        {i.terms && (
-                          <span className={s.hint}>
-                            Покупатель: {i.terms.buyerConfirmedTermsAt ? "подтвердил" : "ждём"} · Продавец:{" "}
-                            {i.terms.sellerConfirmedTermsAt ? "подтвердил" : "ждём"}
-                          </span>
+                    <details className={c.drawer} open={i.expertise?.status === "declined"}>
+                      <summary>
+                        <span>Экспертиза</span>
+                        <span className={c.drawerMeta}>
+                          {i.expertise ? `${i.expertise.expertName} · ${EXPERTISE_STATUSES[i.expertise.status]}` : "Не назначен"} ▾
+                        </span>
+                      </summary>
+                      <div className={c.drawerBody}>
+                        {i.expertise ? (
+                          <div style={{ display: "grid", gap: 4 }}>
+                            <p className={s.hint}>
+                              Эксперт: {i.expertise.expertName} · {EXPERTISE_STATUSES[i.expertise.status]}
+                            </p>
+                            {i.expertise.declineReason && <p className={s.hint}>Причина отклонения: {i.expertise.declineReason}</p>}
+                            {i.expertise.intakeNote && <p className={s.hint}>Приём вещи: {i.expertise.intakeNote}</p>}
+                            {i.expertise.verdict && (
+                              <p style={{ fontSize: 13 }}>
+                                Вердикт: {EXPERTISE_VERDICTS[i.expertise.verdict]}
+                                {i.expertise.summary ? `: ${i.expertise.summary}` : ""}
+                              </p>
+                            )}
+                            {i.expertise.reportDoc && (
+                              <p className={s.hint}>
+                                <a href={fileUrl(i.expertise.reportDoc.key)} style={{ textDecoration: "underline" }}>
+                                  Скачать заключение: {i.expertise.reportDoc.name}
+                                </a>
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className={s.hint}>Эксперт ещё не назначен.</p>
                         )}
+                        <form action={assignExpertAction} className={c.approve}>
+                          <input type="hidden" name="inquiryId" value={i.id} />
+                          <select
+                            name="expertMemberId"
+                            className={c.niceSelect}
+                            style={{ flex: "1 1 200px" }}
+                            defaultValue={i.expertise?.expertMemberId ?? ""}
+                            required
+                            aria-label="Назначить эксперта"
+                          >
+                            <option value="" disabled>
+                              Выберите эксперта
+                            </option>
+                            {active
+                              .filter(
+                                (x) =>
+                                  !x.blockedAt &&
+                                  (x.role === "expert" || x.role === "council") &&
+                                  x.id !== i.authorId &&
+                                  x.id !== i.fromId &&
+                                  byId.get(i.authorId)?.invitedByMemberId !== x.id &&
+                                  byId.get(i.fromId)?.invitedByMemberId !== x.id,
+                              )
+                              .map((x) => (
+                                <option key={x.id} value={x.id}>
+                                  {x.pseudonym} ({x.fullName}){x.role === "expert" ? " · эксперт" : " · совет"}
+                                </option>
+                              ))}
+                          </select>
+                          <button type="submit" className={c.saveBtn}>
+                            {i.expertise ? "Переназначить" : "Назначить"}
+                          </button>
+                        </form>
                       </div>
-                    </form>
-                    <DealDocsForm inquiryId={i.id} docs={i.docs} />
-                  </details>
-                </article>
-              );
-            })}
+                    </details>
+
+                    <details className={c.drawer}>
+                      <summary>
+                        <span>Условия и документы</span>
+                        <span className={c.drawerMeta}>
+                          {i.terms?.agreedAmount ? formatAmount(i.terms.agreedAmount, i.terms.agreedCurrency ?? "RUB") : "Цена не зафиксирована"}
+                          {i.docs?.length ? ` · документов: ${i.docs.length}` : ""} ▾
+                        </span>
+                      </summary>
+                      <div className={c.drawerBody}>
+                        <form key={`terms-${i.rev ?? 0}`} action={updateDealTermsAction} style={{ display: "grid", gap: 10 }}>
+                          <input type="hidden" name="inquiryId" value={i.id} />
+                          <div className={c.approve}>
+                            <input
+                              name="agreedAmount"
+                              className={c.niceInput}
+                              defaultValue={i.terms?.agreedAmount ?? ""}
+                              placeholder="Согласованная цена (цифры)"
+                              inputMode="numeric"
+                            />
+                            <select name="agreedCurrency" className={c.niceSelect} style={{ width: "auto" }} defaultValue={i.terms?.agreedCurrency ?? "RUB"} aria-label="Валюта">
+                              {Object.entries(CURRENCIES).map(([k, sym]) => (
+                                <option key={k} value={k}>
+                                  {k} ({sym})
+                                </option>
+                              ))}
+                            </select>
+                            <select name="settlementMethod" className={c.niceSelect} style={{ flex: "1 1 180px" }} defaultValue={i.terms?.settlementMethod ?? ""} aria-label="Способ расчёта">
+                              <option value="">Способ расчёта не выбран</option>
+                              {Object.entries(SETTLEMENT_METHODS).map(([k, v]) => (
+                                <option key={k} value={k}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <input
+                            name="expertiseCostNote"
+                            className={c.niceInput}
+                            defaultValue={i.terms?.expertiseCostNote ?? ""}
+                            placeholder="Оплата экспертизы до осмотра (кто платит и кто возмещает при провале)"
+                            maxLength={500}
+                          />
+                          <input
+                            name="settlementNote"
+                            className={c.niceInput}
+                            defaultValue={i.terms?.settlementNote ?? ""}
+                            placeholder="Уточнение по банку / расчёту"
+                            maxLength={300}
+                          />
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+                            <button type="submit" className={c.saveBtn}>
+                              Сохранить условия
+                            </button>
+                            {i.terms && (
+                              <span className={s.hint}>
+                                Покупатель: {i.terms.buyerConfirmedTermsAt ? "подтвердил" : "ждём"} · Продавец:{" "}
+                                {i.terms.sellerConfirmedTermsAt ? "подтвердил" : "ждём"}
+                              </span>
+                            )}
+                          </div>
+                        </form>
+                        <DealDocsForm inquiryId={i.id} docs={i.docs} />
+                      </div>
+                    </details>
+
+                    <div className={c.dealFoot}>
+                      <span className={s.hint}>{i.stageAt ? `Этап обновлён ${fmtTime(i.stageAt)}` : `Отклик от ${fmtTime(i.createdAt)}`}</span>
+                      <Link href={`/club/deals/${i.id}`} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                        Карточка сделки →
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </section>
 
           <section className={c.section}>
@@ -396,54 +533,56 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
               Активные тихие лоты <span className={c.count}>{activeQuiet.length}</span>
             </h2>
             {activeQuiet.length === 0 && <p className={s.hint}>Активных тихих лотов сейчас нет.</p>}
-            {activeQuiet.map((l) => {
-              const author = byId.get(l.authorId);
-              const qDeals = openByListing.get(l.id) ?? 0;
-              const matches = matchQuietToRequests(l, activeRequests);
-              return (
-                <article key={l.id} className={c.card}>
-                  <div className={c.cardHead}>
-                    <div>
-                      <p className={c.name}>
-                        <Link href={`/club/item/${l.id}`}>«{l.title}»</Link>
-                      </p>
-                      <p className={s.hint}>
-                        {CATEGORIES[l.category]} · {l.onRequest ? "Цена по запросу" : formatAmount(l.amount, l.currency)} · {l.country}, {l.city} · откликов в работе: {qDeals}
-                      </p>
-                      <p className={s.hint}>
-                        Автор: {author ? `${l.authorPseudonym} (${author.fullName}, ${author.phone})` : l.authorPseudonym}
-                      </p>
-                      {matches.length > 0 && (
-                        <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)", display: "grid", gap: 4 }}>
-                          <p className={s.hint} style={{ color: "var(--accent)" }}>
-                            Подходящие запросы «Ищут в клубе»:
-                          </p>
-                          {matches.map((m) => {
-                            const reqAuthor = byId.get(m.request.authorId);
-                            return (
-                              <p key={m.request.id} className={s.hint}>
-                                <Link href={`/club/item/${m.request.id}`} style={{ textDecoration: "underline", color: "var(--ink)" }}>
-                                  «{m.request.title}»
-                                </Link>{" "}
-                                ({m.reasons.join(", ")})
-                                {reqAuthor ? ` · ${reqAuthor.fullName}, ${reqAuthor.phone}` : ""}
-                              </p>
-                            );
-                          })}
-                        </div>
-                      )}
+            <div className={c.cardList}>
+              {activeQuiet.map((l) => {
+                const author = byId.get(l.authorId);
+                const qDeals = openByListing.get(l.id) ?? 0;
+                const matches = matchQuietToRequests(l, activeRequests);
+                return (
+                  <article key={l.id} className={c.card}>
+                    <div className={c.cardHead}>
+                      <div>
+                        <p className={c.name}>
+                          <Link href={`/club/item/${l.id}`}>«{l.title}»</Link>
+                        </p>
+                        <p className={s.hint}>
+                          {CATEGORIES[l.category]} · {l.onRequest ? "Цена по запросу" : formatAmount(l.amount, l.currency)} · {l.country}, {l.city} · откликов в работе: {qDeals}
+                        </p>
+                        <p className={s.hint}>
+                          Автор: {author ? `${l.authorPseudonym} (${author.fullName}, ${author.phone})` : l.authorPseudonym}
+                        </p>
+                        {matches.length > 0 && (
+                          <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)", display: "grid", gap: 4 }}>
+                            <p className={s.hint} style={{ color: "var(--accent)" }}>
+                              Подходящие запросы «Ищут в клубе»:
+                            </p>
+                            {matches.map((m) => {
+                              const reqAuthor = byId.get(m.request.authorId);
+                              return (
+                                <p key={m.request.id} className={s.hint}>
+                                  <Link href={`/club/item/${m.request.id}`} style={{ textDecoration: "underline", color: "var(--ink)" }}>
+                                    «{m.request.title}»
+                                  </Link>{" "}
+                                  ({m.reasons.join(", ")})
+                                  {reqAuthor ? ` · ${reqAuthor.fullName}, ${reqAuthor.phone}` : ""}
+                                </p>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                      <ConfirmForm
+                        action={withdrawListing}
+                        fields={[{ name: "id", value: l.id }]}
+                        label="Снять с каталога"
+                        confirmText="Снять тихий лот?"
+                        className={c.danger}
+                      />
                     </div>
-                    <ConfirmForm
-                      action={withdrawListing}
-                      fields={[{ name: "id", value: l.id }]}
-                      label="Снять с каталога"
-                      confirmText="Снять тихий лот?"
-                      className={c.danger}
-                    />
-                  </div>
-                </article>
-              );
-            })}
+                  </article>
+                );
+              })}
+            </div>
           </section>
         </>
       )}
@@ -459,125 +598,144 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
             <h2 className={c.h2}>
               Участники <span className={c.count}>{active.length}</span>
             </h2>
-            <table className={c.table}>
-              <tbody>
-                {active.map((m) => (
-                  <tr key={m.id}>
-                    <td>{m.pseudonym}</td>
-                    <td>
-                      {m.fullName}
-                      {m.invitedByName ? (
-                        <span className={s.hint} style={{ display: "block" }}>
-                          Рек.: {m.invitedByName}
-                          {closedDealsByMember.has(m.id) ? " · есть закрытая сделка" : ""}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td>
+            <div className={c.memberList}>
+              {active.map((m) => {
+                const role = m.role ?? "member";
+                const roleLabel = m.blockedAt
+                  ? "Заблокирован"
+                  : role === "council"
+                    ? "Экспертный совет"
+                    : role === "expert"
+                      ? "Эксперт"
+                      : "Участник";
+                const badgeClass = m.blockedAt
+                  ? c.pillDispute
+                  : role === "council"
+                    ? c.pillCouncil
+                    : role === "expert"
+                      ? c.pillExpert
+                      : c.pill;
+                const keysNum = keyCount.get(m.id) ?? 0;
+
+                return (
+                  <article key={m.id} className={[c.memberCard, m.blockedAt ? c.memberBlocked : ""].filter(Boolean).join(" ")}>
+                    <div className={c.memberTop}>
+                      <div>
+                        <div className={c.memberPseudo}>{m.pseudonym}</div>
+                        <div className={c.memberFull}>{m.fullName}</div>
+                      </div>
+                      <span className={badgeClass}>{roleLabel}</span>
+                    </div>
+
+                    <div className={c.memberSub}>
+                      {m.blockedAt ? `Заблокирован ${fmt(m.blockedAt)}` : `В клубе с ${fmt(m.activatedAt ?? m.createdAt)}`}
+                      {m.invitedByName ? ` · Рек.: ${m.invitedByName}` : ""}
+                      {closedDealsByMember.has(m.id) ? " · закрытая сделка" : ""}
+                      {m.totpEnabledAt ? " · 2FA включена" : ""}
+                      {keysNum > 0 ? ` · ключей: ${keysNum}` : ""}
+                    </div>
+
+                    <div className={c.memberFoot}>
                       {/* key по роли: после сохранения список пересоздаётся с новым значением, иначе React 19 сбрасывает форму к старому. */}
                       <RoleSelect
-                        key={`${m.id}-${m.role ?? "member"}`}
+                        key={`${m.id}-${role}`}
                         id={m.id}
-                        role={m.role ?? "member"}
-                        locked={m.role === "council" && active.filter((x) => x.role === "council").length <= 1}
+                        role={role}
+                        locked={role === "council" && active.filter((x) => x.role === "council").length <= 1}
                       />
-                    </td>
-                    <td>{m.blockedAt ? `заблокирован ${fmt(m.blockedAt)}` : `с ${fmt(m.activatedAt ?? m.createdAt)}`}</td>
-                    <td>
                       {m.id !== me.id && (
-                        <ConfirmForm
-                          action={setBlockedAction}
-                          fields={[
-                            { name: "id", value: m.id },
-                            { name: "block", value: m.blockedAt ? "0" : "1" },
-                          ]}
-                          label={m.blockedAt ? "Разблокировать" : "Заблокировать"}
-                          confirmText={m.blockedAt ? "Восстановить доступ?" : "Закрыть доступ и снять лоты?"}
-                          className={c.danger}
-                          inline
-                        />
-                      )}
-                      {m.id !== me.id && ((keyCount.get(m.id) ?? 0) > 0 || Boolean(m.totpEnabledAt)) && (
-                        <span style={{ marginLeft: 12 }}>
+                        <div className={c.memberActions}>
+                          {(keysNum > 0 || Boolean(m.totpEnabledAt)) && (
+                            <ConfirmForm
+                              action={resetKeysAction}
+                              fields={[{ name: "id", value: m.id }]}
+                              label="Сбросить защиту"
+                              confirmText="Сбросить ключи и 2FA-код участника?"
+                              className={c.danger}
+                              title="Если участник потерял телефон и коды: сбрасываются ключи и 2FA, он входит по паролю и настраивает заново"
+                              inline
+                            />
+                          )}
                           <ConfirmForm
-                            action={resetKeysAction}
-                            fields={[{ name: "id", value: m.id }]}
-                            label="Сбросить защиту"
-                            confirmText="Сбросить ключи и 2FA-код участника?"
+                            action={setBlockedAction}
+                            fields={[
+                              { name: "id", value: m.id },
+                              { name: "block", value: m.blockedAt ? "0" : "1" },
+                            ]}
+                            label={m.blockedAt ? "Разблокировать" : "Заблокировать"}
+                            confirmText={m.blockedAt ? "Восстановить доступ?" : "Закрыть доступ и снять лоты?"}
                             className={c.danger}
-                            title="Если участник потерял телефон и коды: сбрасываются ключи и 2FA, он входит по паролю и настраивает заново"
                             inline
                           />
-                        </span>
+                        </div>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </section>
 
           <section className={c.section}>
             <h2 className={c.h2}>
               Без верификации <span className={c.count}>{waitingKyc.length}</span>
             </h2>
-            <p className={s.hint}>Зарегистрировались и смотрят витрину, но ещё не отправили верификацию. После неё они появятся в «На рассмотрении».</p>
-            <table className={c.table}>
-              <tbody>
-                {waitingKyc.map((m) => (
-                  <tr key={m.id} className={c.muted}>
-                    <td>{m.pseudonym}</td>
-                    <td>
-                      {m.fullName}
-                      {m.invitedByName ? (
-                        <span className={s.hint} style={{ display: "block" }}>
-                          Рек.: {m.invitedByName}
-                          {closedDealsByMember.has(m.id) ? " · есть закрытая сделка" : ""}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td>
-                      по приглашению «{m.invitedAs}» · {fmtTime(m.createdAt)}
-                    </td>
-                    <td>
-                      <ConfirmForm
-                        action={deleteUnfinishedAction}
-                        fields={[{ name: "id", value: m.id }]}
-                        label="Удалить регистрацию"
-                        confirmText="Удалить анкету?"
-                        className={c.danger}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <p className={s.hint} style={{ marginBottom: 14 }}>
+              Зарегистрировались и смотрят витрину, но ещё не отправили верификацию. После неё они появятся в «На рассмотрении».
+            </p>
+            {waitingKyc.length === 0 && <p className={s.hint}>Таких регистраций сейчас нет.</p>}
+            <div className={c.memberList}>
+              {waitingKyc.map((m) => (
+                <article key={m.id} className={c.memberCard}>
+                  <div className={c.memberTop}>
+                    <div>
+                      <div className={c.memberPseudo}>{m.pseudonym}</div>
+                      <div className={c.memberFull}>{m.fullName}</div>
+                    </div>
+                    <span className={c.pillMuted}>Ожидает верификацию</span>
+                  </div>
+                  <div className={c.memberSub}>
+                    По приглашению «{m.invitedAs}» · {fmtTime(m.createdAt)}
+                    {m.invitedByName ? ` · Рек.: ${m.invitedByName}` : ""}
+                  </div>
+                  <div className={c.memberFoot}>
+                    <ConfirmForm
+                      action={deleteUnfinishedAction}
+                      fields={[{ name: "id", value: m.id }]}
+                      label="Удалить регистрацию"
+                      confirmText="Удалить анкету?"
+                      className={c.danger}
+                    />
+                  </div>
+                </article>
+              ))}
+            </div>
           </section>
 
           <section className={c.section}>
             <h2 className={c.h2}>Приглашения</h2>
-            <table className={c.table}>
-              <tbody>
-                {[...invites].reverse().map((i) => (
-                  <tr key={i.codeHash} className={i.usedAt || i.revokedAt ? c.muted : undefined}>
-                    <td>
-                      {i.inviteeName}
-                      {i.invitedByName ? (
-                        <span className={s.hint} style={{ display: "block" }}>
-                          Рек.: {i.invitedByName}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td>{inviteStatus(i)}</td>
-                    <td>
-                      {i.usedAt
-                        ? fmtTime(i.usedAt)
-                        : i.revokedAt
-                          ? fmtTime(i.revokedAt)
-                          : `создано ${fmtTime(i.createdAt)}, до ${fmt(i.expiresAt)}`}
-                    </td>
-                    <td>
-                      {inviteStatus(i) === "ждёт" && (
+            {invites.length === 0 && <p className={s.hint}>Приглашений пока нет.</p>}
+            <div className={c.memberList}>
+              {[...invites].reverse().map((i) => {
+                const st = inviteStatus(i);
+                return (
+                  <article key={i.codeHash} className={c.memberCard}>
+                    <div className={c.memberTop}>
+                      <div>
+                        <div className={c.memberFull}>{i.inviteeName}</div>
+                        <div className={c.memberSub}>
+                          {i.usedAt
+                            ? `Использовано ${fmtTime(i.usedAt)}`
+                            : i.revokedAt
+                              ? `Отозвано ${fmtTime(i.revokedAt)}`
+                              : `Создано ${fmtTime(i.createdAt)}, действует до ${fmt(i.expiresAt)}`}
+                          {i.invitedByName ? ` · Рек.: ${i.invitedByName}` : ""}
+                        </div>
+                      </div>
+                      <span className={invitePillClass(st)}>{st}</span>
+                    </div>
+                    {st === "ждёт" && (
+                      <div className={c.memberFoot}>
                         <ConfirmForm
                           action={revokeInviteAction}
                           fields={[{ name: "codeHash", value: i.codeHash }]}
@@ -585,12 +743,12 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                           confirmText="Отозвать ссылку?"
                           className={c.danger}
                         />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
           </section>
         </>
       )}

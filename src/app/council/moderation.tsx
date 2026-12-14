@@ -15,6 +15,7 @@ export function ModerationQueue({ lots }: { lots: Listing[] }) {
         Лоты на проверке <span className={c.count}>{lots.length}</span>
       </h2>
       {lots.length === 0 && <p className={s.hint}>Новых лотов на проверке нет. Ориентир: решение в течение суток.</p>}
+      <div className={c.cardList}>
       {lots.map((l) => (
         <article key={l.id} className={c.card}>
           <div className={c.lot}>
@@ -95,6 +96,7 @@ export function ModerationQueue({ lots }: { lots: Listing[] }) {
           </div>
         </article>
       ))}
+      </div>
     </section>
   );
 }
