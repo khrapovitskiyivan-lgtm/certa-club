@@ -1,16 +1,23 @@
 .header {
-  margin-bottom: 5vh;
+  margin-bottom: 24px;
 }
 
 .bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding-bottom: 18px;
+  gap: 14px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
   position: relative;
   white-space: nowrap;
+}
+
+.brandGroup {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
 }
 
 .logo {
@@ -21,13 +28,35 @@
   flex-shrink: 0;
 }
 
+.roleSwitch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 2px;
+  gap: 2px;
+}
+
+.roleTab,
+.roleTabActive {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  color: var(--ink-2);
+}
+
+.roleTabActive {
+  background: var(--accent);
+  color: var(--surface);
+}
+
 /* Служебное меню в одну строку на десктопе, без переносов */
 .inline {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   font-size: 11px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -44,9 +73,27 @@
   padding-bottom: 2px;
 }
 
+.addPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.addPill:hover {
+  color: var(--surface);
+  opacity: 0.9;
+}
+
 .profileMenu {
   position: relative;
-  padding-left: 18px;
+  padding-left: 16px;
   border-left: 1px solid var(--line);
 }
 
@@ -65,7 +112,7 @@
 
 .who {
   display: inline-block;
-  max-width: 150px;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -78,12 +125,12 @@
   position: absolute;
   right: 0;
   top: calc(100% + 12px);
-  z-index: 20;
-  min-width: 180px;
+  z-index: 30;
+  min-width: 200px;
   display: grid;
   gap: 12px;
   padding: 16px 18px;
-  background: var(--paper);
+  background: var(--surface);
   border: 1px solid var(--line);
   font-size: 11px;
   letter-spacing: 0.16em;
@@ -109,24 +156,29 @@
   text-transform: inherit;
   color: inherit;
   cursor: pointer;
+  text-align: left;
 }
 
-.mobile {
+.mobileTop {
   display: none;
 }
 
-/* Действия витрины отдельной строкой, равноправные контурные кнопки */
+.bottomBar {
+  display: none;
+}
+
 .actions {
   display: flex;
   gap: 12px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
 .action {
   font-size: 11px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  padding: 11px 20px;
+  padding: 10px 18px;
+  background: var(--surface);
   border: 1px solid var(--ink);
   color: var(--ink);
   transition:
@@ -136,62 +188,104 @@
 
 .action:hover {
   background: var(--ink);
-  color: var(--paper);
+  color: var(--surface);
 }
 
-.section {
-  margin-top: 18px;
+.subBar {
+  margin-top: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   font-size: 11px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
 
+.subLink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(31, 29, 26, 0.28);
+}
+
+.sheet {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  z-index: 50;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+  white-space: normal;
+}
+
+.sheetHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheetLinks {
+  display: grid;
+  gap: 10px;
+}
+
+.sheetLink {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.sheetRoles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+
 @media (max-width: 960px) {
+  .roleSwitch,
   .inline {
     display: none;
   }
 
-  .mobile {
-    display: block;
+  .mobileTop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
-  .mobile summary {
-    list-style: none;
-    cursor: pointer;
-    font-size: 11px;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--ink-2);
-    padding: 6px 0;
-  }
-
-  .mobile summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .panel {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 1px);
-    z-index: 20;
-    min-width: 220px;
-    display: grid;
-    gap: 16px;
-    padding: 20px 22px;
-    background: var(--paper);
+  .mobileMenuBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 12px;
     border: 1px solid var(--line);
-    font-size: 12px;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    background: var(--surface);
     color: var(--ink);
-  }
-
-  .panel .who {
-    max-width: none;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--line);
-    color: var(--ink-2);
+    font: inherit;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
   }
 
   .actions {
@@ -201,5 +295,51 @@
 
   .action {
     text-align: center;
+    padding: 10px 8px;
+  }
+
+  .bottomBar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    padding: 6px 4px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .tabItem,
+  .tabItemActive {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    min-height: 46px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    color: var(--ink-2);
+    background: none;
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+    position: relative;
+    padding: 2px;
+  }
+
+  .tabItemActive {
+    color: var(--accent);
+  }
+
+  .tabDot {
+    position: absolute;
+    top: 4px;
+    right: calc(50% - 14px);
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--danger);
   }
 }

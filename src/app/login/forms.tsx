@@ -39,7 +39,7 @@ export function PasskeyLogin() {
       if (r.ok) router.push(r.next);
       else setError(r.error);
     } catch {
-      setError("Вход не подтверждён. Если на этом устройстве нет ключа клуба, введите почту на главной");
+      setError("Не удалось подтвердить вход. Войдите по почте и паролю в форме выше.");
     } finally {
       setBusy(false);
     }
@@ -47,7 +47,7 @@ export function PasskeyLogin() {
   return (
     <div className={s.form}>
       <button type="button" className={s.submit} onClick={login} disabled={busy}>
-        {busy ? "Ждём подтверждения" : "Войти по Face ID"}
+        {busy ? "Ждём подтверждения" : "Войти по Face ID или отпечатку"}
       </button>
       {error && (
         <p className={s.formError} role="alert">
@@ -63,6 +63,7 @@ export function PasswordLogin() {
   const [state, action, pending] = useActionState<CodeState, FormData>(enterCode, {});
   return (
     <form action={action} className={s.form} noValidate>
+      <input type="hidden" name="source" value="login" />
       <div className={s.group}>
         <div className={s.field}>
           <label htmlFor="code" className={s.label}>

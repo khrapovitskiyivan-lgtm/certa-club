@@ -26,6 +26,7 @@ import {
   approveMember,
   assignExpertAction,
   createDemoListingsAction,
+  createQuietDealAction,
   deleteUnfinishedAction,
   resolveDisputeAction,
   setBlockedAction,
@@ -309,25 +310,37 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                       <span className={pillClass}>{pillText}</span>
                     </div>
 
-                    <div className={c.stepper} aria-label="Этапы сделки">
-                      {OPEN_STEPS.map((st, idx) => {
-                        const cls =
-                          idx < stepIdx
-                            ? c.stepDone
-                            : idx === stepIdx
-                              ? hasDispute
-                                ? c.stepCurrentDispute
-                                : stage === "new"
-                                  ? c.stepCurrentNew
-                                  : c.stepCurrent
-                              : c.stepItem;
-                        return (
-                          <div key={st.key} className={cls}>
-                            <div className={c.stepBar} />
-                            <span>{st.short}</span>
-                          </div>
-                        );
-                      })}
+                    <div className={c.stepperWrap} aria-label="Этапы сделки">
+                      <div className={c.stepperHead}>
+                        <span className={hasDispute ? c.stepperCurDispute : c.stepperCur}>
+                          Этап {stepIdx + 1} из 6 · {DEAL_STAGES[stage]}
+                        </span>
+                        <span className={c.stepperNext}>
+                          {stepIdx + 1 < OPEN_STEPS.length ? `Далее: ${DEAL_STAGES[OPEN_STEPS[stepIdx + 1].key]}` : "Финальный шаг"}
+                        </span>
+                      </div>
+                      <div className={c.stepperBars}>
+                        {OPEN_STEPS.map((st, idx) => {
+                          const cls =
+                            idx < stepIdx
+                              ? c.stepSegDone
+                              : idx === stepIdx
+                                ? hasDispute
+                                  ? c.stepSegDispute
+                                  : stage === "new"
+                                    ? c.stepSegNew
+                                    : c.stepSegCur
+                                : c.stepSeg;
+                          return <div key={st.key} className={cls} />;
+                        })}
+                      </div>
+                      <div className={c.stepperLabels}>
+                        {OPEN_STEPS.map((st, idx) => (
+                          <span key={st.key} className={idx < stepIdx ? c.stepLblDone : idx === stepIdx ? c.stepLblCur : undefined}>
+                            {st.short}
+                          </span>
+                        ))}
+                      </div>
                     </div>
 
                     {hasDispute && i.dispute && (
@@ -558,14 +571,32 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                             </p>
                             {matches.map((m) => {
                               const reqAuthor = byId.get(m.request.authorId);
+                              const existingDeal = openInquiries.find(
+                                (x) => x.listingId === l.id && x.fromId === m.request.authorId,
+                              );
                               return (
-                                <p key={m.request.id} className={s.hint}>
-                                  <Link href={`/club/item/${m.request.id}`} style={{ textDecoration: "underline", color: "var(--ink)" }}>
-                                    «{m.request.title}»
-                                  </Link>{" "}
-                                  ({m.reasons.join(", ")})
-                                  {reqAuthor ? ` · ${reqAuthor.fullName}, ${reqAuthor.phone}` : ""}
-                                </p>
+                                <div key={m.request.id} style={{ display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
+                                  <p className={s.hint}>
+                                    <Link href={`/club/item/${m.request.id}`} style={{ textDecoration: "underline", color: "var(--ink)" }}>
+                                      «{m.request.title}»
+                                    </Link>{" "}
+                                    ({m.reasons.join(", ")})
+                                    {reqAuthor ? ` · ${reqAuthor.fullName}, ${reqAuthor.phone}` : ""}
+                                  </p>
+                                  {existingDeal ? (
+                                    <Link href={`/club/deals/${existingDeal.id}`} className={s.hint} style={{ color: "var(--accent)", textDecoration: "underline" }}>
+                                      Сделка уже в работе →
+                                    </Link>
+                                  ) : l.authorId !== m.request.authorId ? (
+                                    <form action={createQuietDealAction} style={{ display: "inline" }}>
+                                      <input type="hidden" name="listingId" value={l.id} />
+                                      <input type="hidden" name="requestId" value={m.request.id} />
+                                      <button type="submit" className={c.saveBtn}>
+                                        Создать сделку
+                                      </button>
+                                    </form>
+                                  ) : null}
+                                </div>
                               );
                             })}
                           </div>

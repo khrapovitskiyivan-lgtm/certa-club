@@ -44,7 +44,7 @@ async function Content() {
 
   return (
     <>
-      <AppHeader me={me} area={isCouncil ? "council" : "club"} />
+      <AppHeader me={me} area="club" />
       <div className={s.narrow} style={{ margin: 0 }}>
         <BackLink href={isCouncil ? "/council" : "/club"} label={isCouncil ? "Кабинет совета" : "Витрина"} />
         <h1 className={s.title}>Пароль и вход</h1>

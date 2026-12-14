@@ -7,7 +7,6 @@ import { CATEGORIES, formatAmount, type Listing } from "@/core/listing";
 import { currentMember } from "@/server/auth";
 import { store } from "@/server/store";
 import { AppHeader } from "../../app-header";
-import { BackLink } from "../../back-link";
 import s from "../../invite/invite.module.css";
 import c from "../club.module.css";
 
@@ -59,14 +58,13 @@ async function Content() {
   return (
     <>
       <AppHeader me={me} area="club" />
-      <BackLink href="/club" label="Витрина" />
       <h1 className={s.title}>Мои лоты</h1>
       <p className={s.lead}>
         Ваши вещи и запросы: где каждый сейчас и сколько на него откликов. Ход сделок смотрите в <Link href="/club/deals">«Моих сделках»</Link>.
       </p>
       {live.length === 0 && (
         <p className={c.empty}>
-          Лотов пока нет. <Link href="/club/new?kind=offer">Предложить вещь</Link> или <Link href="/club/new?kind=request">написать, что ищете</Link>.
+          Лотов пока нет. <Link href="/club/new?kind=offer">Разместить вещь</Link> или <Link href="/club/new?kind=request">оставить запрос</Link>.
         </p>
       )}
       {live.map(row)}

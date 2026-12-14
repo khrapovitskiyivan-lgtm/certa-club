@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { CATEGORIES, formatAmount, visibleTo, type Category, type Listing } from "@/core/listing";
-import { currentMember, strongSession } from "@/server/auth";
+import { CATEGORIES, formatAmount, type Category, type Listing } from "@/core/listing";
+import { currentMember } from "@/server/auth";
 import { store } from "@/server/store";
 import { PasskeyOffer } from "../passkey/offer";
 import { SetPassword } from "../passkey/set-password";
@@ -38,23 +38,22 @@ async function ClubContent({ searchParams }: { searchParams: Params }) {
   if (!m) redirect("/login");
   const isVerified = m.status === "active";
   const hasKey = isVerified ? (await store.listCredentials(m.id)).length > 0 : true;
-  const banners = (
-    <>
-      {!m.passwordHash && <SetPassword email={m.email} />}
-      {!hasKey && <PasskeyOffer />}
-      {!isVerified && <VerifyNotice me={m} action="размещать и откликаться" next="/club" />}
-    </>
-  );
+  const banner = !isVerified ? (
+    <VerifyNotice me={m} action="размещать и откликаться" next="/club" />
+  ) : !m.passwordHash ? (
+    <SetPassword email={m.email} />
+  ) : !hasKey ? (
+    <PasskeyOffer />
+  ) : null;
 
   const sp = await searchParams;
   const tab = one(sp.tab) === "requests" ? "request" : "offer";
   const category = one(sp.category) as Category | "";
   const countryRaw = isVerified ? one(sp.country).trim() : "";
   const country = countryRaw.toLowerCase();
-  const isCouncil = (m.role === "council" && (await strongSession()));
 
   const listings = await store.listListings();
-  const all = listings.filter((l) => l.kind === tab && l.status === "active" && visibleTo(l, m.id, isCouncil));
+  const all = listings.filter((l) => l.kind === tab && l.status === "active" && !l.quiet);
   const countries = Array.from(new Set(all.map((l) => l.country).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ru"));
   // Свои лоты, которые ещё не на витрине: на проверке или возвращены на доработку.
   const mineInReview = listings.filter((l) => l.authorId === m.id && (l.status === "pending" || l.status === "rejected"));
@@ -66,7 +65,7 @@ async function ClubContent({ searchParams }: { searchParams: Params }) {
   return (
     <>
       <ClubHeader me={m} />
-      {banners}
+      {banner}
 
       {mineInReview.length > 0 && (
         <div className={c.review}>

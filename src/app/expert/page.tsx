@@ -2,12 +2,12 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { EXPERTISE_STATUSES } from "@/core/deal";
-import { CATEGORIES } from "@/core/listing";
+import { CATEGORIES, specRows } from "@/core/listing";
 import { fileUrl } from "@/core/upload";
 import { currentMember, strongSession } from "@/server/auth";
 import { store } from "@/server/store";
 import { AppHeader } from "../app-header";
-import { BackLink } from "../back-link";
+import { Gallery } from "../club/item/[id]/gallery";
 import { CuratorContact } from "../curator-contact";
 import { ExpertCase } from "./expert-case";
 import s from "../invite/invite.module.css";
@@ -46,7 +46,6 @@ async function Content() {
   return (
     <>
       <AppHeader me={me} area="expert" />
-      <BackLink href="/club" label="Витрина" />
       <h1 className={s.title}>Кабинет эксперта</h1>
       <p className={s.lead}>
         Заявки на экспертизу и фиксация осмотра. Контакты сторон скрыты; по вопросам логистики и согласования пишите куратору.
@@ -57,55 +56,76 @@ async function Content() {
           Заявки в работе <span className={cc.count}>{activeCases.length}</span>
         </h2>
         {activeCases.length === 0 && <p className={s.hint}>Новых назначений сейчас нет.</p>}
-        {activeCases.map((i) => {
-          const ex = i.expertise!;
-          const l = listingById.get(i.listingId);
-          return (
-            <article key={i.id} className={cc.card}>
-              <p className={c.cardCat}>
-                {l ? CATEGORIES[l.category] : ""} · {EXPERTISE_STATUSES[ex.status]} · назначено {fmt(ex.assignedAt)}
-              </p>
-              <h3 className={c.itemTitle} style={{ fontSize: 26, marginTop: 4 }}>
-                {i.listingTitle}
-              </h3>
-              {l && (
-                <>
+        <div className={cc.cardList}>
+          {activeCases.map((i) => {
+            const ex = i.expertise!;
+            const l = listingById.get(i.listingId);
+            const specs = l ? specRows(l.category, l.specs) : [];
+            const stepLabel = ex.status === "assigned" ? "Шаг 1/3" : ex.status === "accepted" ? "Шаг 2/3" : "Шаг 3/3";
+            const pillClass = ex.status === "assigned" ? cc.pillNew : cc.pillStage;
+            return (
+              <article key={i.id} className={cc.dealCard}>
+                <div className={cc.dealHead}>
+                  <div className={cc.dealBadges}>
+                    <span className={pillClass}>
+                      {stepLabel} · {EXPERTISE_STATUSES[ex.status]}
+                    </span>
+                    {l && <span className={cc.pillMuted}>{CATEGORIES[l.category]}</span>}
+                  </div>
+                  <span className={s.hint}>назначено {fmt(ex.assignedAt)}</span>
+                </div>
+                <h3 className={c.itemTitle} style={{ fontSize: 26, marginTop: 4 }}>
+                  {i.listingTitle}
+                </h3>
+                {i.terms?.expertiseCostNote && (
                   <p className={s.hint} style={{ marginTop: 4 }}>
-                    {l.country}, {l.city}
+                    Условия оплаты экспертизы: {i.terms.expertiseCostNote}
                   </p>
-                  {l.photos && l.photos.length > 0 && (
-                    <div className={c.thumbs} style={{ marginTop: 12 }}>
-                      {l.photos.map((src) => (
-                        <div key={src} className={c.thumb}>
-                          {/* eslint-disable-next-line @next/next/no-img-element -- приватный файл */}
-                          <img src={src} alt="" />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {l.description && (
-                    <p className={c.itemText} style={{ marginTop: 10 }}>
-                      {l.description}
+                )}
+                {l && (
+                  <>
+                    <p className={s.hint} style={{ marginTop: 4 }}>
+                      {l.country}, {l.city}
                     </p>
-                  )}
-                  {l.docs && l.docs.length > 0 && (
-                    <div style={{ marginTop: 10 }}>
-                      <p className={s.hint}>Документы о происхождении:</p>
-                      {l.docs.map((d) => (
-                        <p key={d.key} className={s.hint}>
-                          <a href={fileUrl(d.key)} style={{ textDecoration: "underline", color: "var(--ink)" }}>
-                            {d.name}
-                          </a>
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-              <ExpertCase inquiryId={i.id} expertise={ex} />
-            </article>
-          );
-        })}
+                    {l.photos && l.photos.length > 0 && (
+                      <div style={{ marginTop: 12 }}>
+                        <Gallery photos={l.photos} alt={i.listingTitle} />
+                      </div>
+                    )}
+                    {l.description && (
+                      <p className={c.itemText} style={{ marginTop: 10 }}>
+                        {l.description}
+                      </p>
+                    )}
+                    {specs.length > 0 && (
+                      <dl className={c.dl} style={{ marginTop: 10 }}>
+                        {specs.map((row) => (
+                          <div key={row.label} style={{ display: "contents" }}>
+                            <dt>{row.label}</dt>
+                            <dd>{row.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                    {l.docs && l.docs.length > 0 && (
+                      <div style={{ marginTop: 10 }}>
+                        <p className={s.hint}>Документы о происхождении:</p>
+                        {l.docs.map((d) => (
+                          <p key={d.key} className={s.hint}>
+                            <a href={fileUrl(d.key)} style={{ textDecoration: "underline", color: "var(--ink)" }}>
+                              {d.name}
+                            </a>
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+                <ExpertCase inquiryId={i.id} expertise={ex} />
+              </article>
+            );
+          })}
+        </div>
       </section>
 
       {historyCases.length > 0 && (
@@ -113,18 +133,20 @@ async function Content() {
           <h2 className={cc.h2}>
             История экспертиз <span className={cc.count}>{historyCases.length}</span>
           </h2>
-          {historyCases.map((i) => {
-            const ex = i.expertise!;
-            return (
-              <article key={i.id} className={cc.card}>
-                <p className={c.cardCat}>
-                  {EXPERTISE_STATUSES[ex.status]} · {fmt(ex.completedAt ?? ex.respondedAt ?? ex.assignedAt)}
-                </p>
-                <p className={cc.name}>{i.listingTitle}</p>
-                <ExpertCase inquiryId={i.id} expertise={ex} />
-              </article>
-            );
-          })}
+          <div className={cc.cardList}>
+            {historyCases.map((i) => {
+              const ex = i.expertise!;
+              return (
+                <article key={i.id} className={cc.card}>
+                  <p className={c.cardCat}>
+                    {EXPERTISE_STATUSES[ex.status]} · {fmt(ex.completedAt ?? ex.respondedAt ?? ex.assignedAt)}
+                  </p>
+                  <p className={cc.name}>{i.listingTitle}</p>
+                  <ExpertCase inquiryId={i.id} expertise={ex} />
+                </article>
+              );
+            })}
+          </div>
         </section>
       )}
 

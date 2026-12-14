@@ -23,7 +23,7 @@ export function InquiryForm({ id, kind, onRequest }: { id: string; kind: "offer"
       </div>
     );
   }
-  const cta = kind === "request" ? "Есть у меня" : onRequest ? "Запросить цену" : "Запросить покупку";
+  const cta = kind === "request" ? "Предложить свой экземпляр" : onRequest ? "Запросить цену и детали" : "Запросить покупку через куратора";
   return (
     <form action={action} className={s.form} noValidate>
       <input type="hidden" name="id" value={id} />
@@ -34,8 +34,9 @@ export function InquiryForm({ id, kind, onRequest }: { id: string; kind: "offer"
         <textarea id="message" name="message" rows={3} maxLength={1000} className={s.input} />
       </div>
       {state.error && <p className={s.formError}>{state.error}</p>}
+      <p className={s.hint}>Контакты сторон закрыты: отклик видит куратор совета и связывается с вами лично.</p>
       <button type="submit" className={s.submit} disabled={pending}>
-        {pending ? "Отправляем" : cta}
+        {pending ? "Отправляем..." : cta}
       </button>
     </form>
   );

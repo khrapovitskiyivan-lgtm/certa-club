@@ -10,8 +10,8 @@ export default function LoginPage() {
         <p className={s.mark}>Certa</p>
         <h1 className={s.title}>Вход для участников</h1>
         <PasswordLogin />
-        <p className={s.hint} style={{ margin: "36px 0 14px" }}>
-          Если на этом устройстве включён вход по Face ID:
+        <p className={s.hint} style={{ margin: "28px 0 12px" }}>
+          Быстрый вход на этом устройстве:
         </p>
         <PasskeyLogin />
       </div>

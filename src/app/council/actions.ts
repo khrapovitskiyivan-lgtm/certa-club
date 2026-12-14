@@ -597,3 +597,77 @@ export async function resolveDisputeAction(formData: FormData): Promise<void> {
   revalidatePath("/club/deals");
   revalidatePath(`/club/deals/${i.id}`);
 }
+
+export async function createQuietDealAction(formData: FormData): Promise<void> {
+  const me = await currentCouncil();
+  if (!me) return;
+  const listingId = String(formData.get("listingId") ?? "").trim();
+  const requestId = String(formData.get("requestId") ?? "").trim();
+  if (!listingId || !requestId) return;
+
+  const [quiet, req] = await Promise.all([store.getListing(listingId), store.getListing(requestId)]);
+  if (!quiet || !quiet.quiet || quiet.status !== "active") return;
+  if (!req || req.kind !== "request" || req.status !== "active") return;
+  if (quiet.authorId === req.authorId) return;
+
+  const existing = (await store.listInquiries()).find(
+    (x) => x.listingId === quiet.id && x.fromId === req.authorId && isOpenStage(stageOf(x)),
+  );
+  if (existing) return;
+
+  const reqAuthor = await store.getMember(req.authorId);
+  if (!reqAuthor || reqAuthor.status !== "active" || reqAuthor.blockedAt) return;
+
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  await store.addInquiry({
+    id,
+    listingId: quiet.id,
+    listingKind: quiet.kind,
+    listingTitle: quiet.title,
+    authorId: quiet.authorId,
+    authorPseudonym: quiet.authorPseudonym,
+    fromId: reqAuthor.id,
+    fromPseudonym: reqAuthor.pseudonym,
+    message: `Подбор совета по запросу «${req.title}»`,
+    status: "new",
+    createdAt: now,
+    stage: "new",
+    stageAt: now,
+  });
+
+  await logEvent(
+    "inquiry",
+    `Совет создал сделку по тихому лоту «${quiet.title}» и запросу «${req.title}» (${me.pseudonym})`,
+    me.id,
+  );
+
+  const base = baseUrl();
+  after(async () => {
+    const deal = { listingKind: quiet.kind, authorId: quiet.authorId, fromId: reqAuthor.id };
+    const url = `${base}/club/deals/${id}`;
+    const quietAuthor = await store.getMember(quiet.authorId);
+    if (quietAuthor && quietAuthor.role !== "council") {
+      const mail = dealStatusMail(
+        { role: dealRole(deal, quietAuthor.id)!, pseudonym: quietAuthor.pseudonym, title: quiet.title, stage: "new" },
+        url,
+      );
+      await sendMail(quietAuthor.email, "Подобран запрос к вашему тихому лоту", mail.text);
+    }
+    if (reqAuthor.role !== "council") {
+      const mail = dealStatusMail(
+        { role: dealRole(deal, reqAuthor.id)!, pseudonym: reqAuthor.pseudonym, title: quiet.title, stage: "new" },
+        url,
+      );
+      await sendMail(reqAuthor.email, "Куратор подобрал лот под ваш запрос", mail.text);
+    }
+    await notifyCurators(
+      `Сделка по тихому лоту «${quiet.title}» и запросу «${req.title}» создана (${me.pseudonym}).\nКарточка: ${base}/council`,
+    );
+  });
+
+  revalidatePath("/council");
+  revalidatePath("/club/deals");
+  revalidatePath("/club/lots");
+  revalidatePath(`/club/item/${quiet.id}`);
+}

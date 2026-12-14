@@ -21,16 +21,14 @@ export function VerifyForm({ next }: { next: string }) {
           <input type="radio" name="methodChoice" value="self" checked={method === "self"} onChange={() => setMethod("self")} />
           <span className={s.optionTitle}>Лично</span>
           <span className={s.optionText}>
-            Через независимого провайдера: документ, удостоверяющий личность, и проверка лица.
-            Ссылку на проверку пришлёт куратор клуба.
+            Личная встреча или короткий видеозвонок с куратором. Сканы документов клуб не хранит.
           </span>
         </label>
         <label className={s.option}>
           <input type="radio" name="methodChoice" value="agent" checked={method === "agent"} onChange={() => setMethod("agent")} />
           <span className={s.optionTitle}>Через агента</span>
           <span className={s.optionText}>
-            Ваш банк, семейный офис или доверенный представитель подтвердит личность и состоятельность. Клуб
-            свяжется с агентом сам.
+            Ваш банковский менеджер, семейный офис или доверенный представитель подтвердит личность. О составе активов клуб не спрашивает.
           </span>
         </label>
         {e.method && <p className={s.fieldError}>{e.method}</p>}

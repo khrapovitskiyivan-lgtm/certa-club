@@ -39,13 +39,18 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   if (!me) redirect("/login");
   const { id } = await params;
   const l = await store.getListing(id);
+  if (!l) notFound();
   const isCouncil = me.role === "council" && (await strongSession());
-  if (!l || !visibleTo(l, me.id, isCouncil)) notFound();
+  const inquiries = await store.listInquiries();
+  const assignedToMe =
+    me.role === "expert" &&
+    inquiries.some((x) => x.listingId === l.id && x.expertise?.expertMemberId === me.id);
+  if (!visibleTo(l, me.id, isCouncil) && !assignedToMe) notFound();
   const mine = l.authorId === me.id;
-  const canSeeDetails = me.status === "active" || mine || isCouncil;
+  const canSeeDetails = me.status === "active" || mine || isCouncil || assignedToMe;
   const existing =
     me.status === "active" && !mine
-      ? (await store.listInquiries()).find((x) => x.listingId === l.id && x.fromId === me.id && isOpenStage(stageOf(x)))
+      ? inquiries.find((x) => x.listingId === l.id && x.fromId === me.id && isOpenStage(stageOf(x)))
       : undefined;
   const experts = expertsForCategory(await store.listExperts(), l.category);
   const isOffer = l.kind === "offer";
@@ -131,9 +136,9 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           </Link>
         </section>
 
-        {(mine || isCouncil) && l.docs && l.docs.length > 0 && (
+        {(mine || isCouncil || assignedToMe) && l.docs && l.docs.length > 0 && (
           <div>
-            <p className={c.cardCat}>Документы (видят автор и совет)</p>
+            <p className={c.cardCat}>Документы (видят автор, совет и назначенный эксперт)</p>
             {l.docs.map((d) => (
               <div key={d.key} className={c.docRow}>
                 <a href={fileUrl(d.key)} style={{ textDecoration: "underline" }}>
@@ -144,7 +149,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           </div>
         )}
 
-        {l.status === "active" && !mine && (
+        {l.status === "active" && !mine && !assignedToMe && (
           l.demo ? (
             <p className={c.teaserNote}>Демонстрационный лот для примера оформления витрины. Отклик по нему отправить нельзя.</p>
           ) : me.status !== "active" ? (
@@ -154,8 +159,8 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
               <span className={c.verifyTitle}>Вы уже отправили отклик по этому лоту</span>
               <p>Текущий этап: {PARTY_STAGES[stageOf(existing)].title}.</p>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 18px", fontSize: 13 }}>
-                <Link href="/club/deals" style={{ textDecoration: "underline", color: "var(--accent)" }}>
-                  Перейти к сделке →
+                <Link href={`/club/deals/${existing.id}`} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                  Открыть вашу сделку →
                 </Link>
                 <span style={{ color: "var(--ink-2)" }}>
                   <CuratorContact />
@@ -165,6 +170,14 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           ) : (
             <InquiryForm id={l.id} kind={l.kind} onRequest={l.onRequest} />
           )
+        )}
+        {assignedToMe && (
+          <div className={c.verifyBanner}>
+            <span className={c.verifyTitle}>Вы назначены экспертом по этому лоту</span>
+            <Link href="/expert" style={{ textDecoration: "underline", color: "var(--accent)", fontSize: 13 }}>
+              Открыть кабинет эксперта →
+            </Link>
+          </div>
         )}
 
         {l.status !== "withdrawn" && (mine || isCouncil) && (

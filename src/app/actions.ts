@@ -34,13 +34,29 @@ const LINK_SENT = "Если вы участник клуба, ссылка дл�
 // Минимальное время ответа на ввод почты: по задержке нельзя понять, есть ли такой участник.
 const EMAIL_MIN_MS = 900;
 
-// Поле на главной: код приглашения ведёт к регистрации, почта участника к письму со ссылкой входа.
+// Вход по приглашению или почте с паролем.
 export async function enterCode(_prev: CodeState, formData: FormData): Promise<CodeState> {
   const raw = String(formData.get("code") ?? "");
-  if (!raw.trim()) return { error: "Введите код приглашения или почту" };
+  const source = String(formData.get("source") ?? "");
+  if (!raw.trim()) {
+    return {
+      error:
+        source === "login"
+          ? "Введите почту, указанную при регистрации"
+          : source === "invite"
+            ? "Введите код приглашения"
+            : "Введите код приглашения или почту",
+    };
+  }
   const entry = classifyEntry(raw);
   const now = Date.now();
   const ip = await clientIp();
+  if (source === "login" && entry.kind !== "email") {
+    return { error: "Проверьте адрес почты" };
+  }
+  if (source === "invite" && entry.kind !== "code") {
+    return { error: "Проверьте код приглашения" };
+  }
   if (entry.kind === "invalid") return { error: "Проверьте код приглашения или почту" };
 
   // Общий потолок только на коды приглашения: перебор кодов не должен закрывать вход по паролю.

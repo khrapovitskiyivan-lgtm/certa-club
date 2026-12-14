@@ -12,7 +12,7 @@ import { sendMail } from "@/server/mail";
 import { store, type Member } from "@/server/store";
 import { notifyCurators } from "@/server/telegram";
 
-export type ExpertActionState = { error?: string; done?: boolean };
+export type ExpertActionState = { error?: string; done?: boolean; values?: Record<string, string> };
 
 async function currentExpert(): Promise<Member | null> {
   const m = await currentMember();
@@ -69,7 +69,9 @@ export async function declineExpertiseAction(_prev: ExpertActionState, formData:
   if (!me) return { error: "Нет доступа" };
   const inquiryId = String(formData.get("inquiryId") ?? "");
   const declineReason = String(formData.get("declineReason") ?? "").trim().slice(0, 500);
-  if (declineReason.length < 3) return { error: "Укажите причину отказа от заявки" };
+  if (declineReason.length < 3) {
+    return { error: "Коротко укажите причину, почему не можете взять заявку", values: { declineReason } };
+  }
 
   const i = await store.getInquiry(inquiryId);
   if (!i || !isOpenStage(stageOf(i))) return { error: "Сделка не найдена или закрыта" };
@@ -106,7 +108,9 @@ export async function recordIntakeAction(_prev: ExpertActionState, formData: For
   if (!me) return { error: "Нет доступа" };
   const inquiryId = String(formData.get("inquiryId") ?? "");
   const intakeNote = String(formData.get("intakeNote") ?? "").trim().slice(0, 2000);
-  if (intakeNote.length < 5) return { error: "Опишите состояние, комплектность и серийный номер при приёме" };
+  if (intakeNote.length < 5) {
+    return { error: "Опишите состояние, комплектность и серийный номер при приёме", values: { intakeNote } };
+  }
 
   const i = await store.getInquiry(inquiryId);
   if (!i || !isOpenStage(stageOf(i))) return { error: "Сделка не найдена или закрыта" };
@@ -151,8 +155,9 @@ export async function submitReportAction(_prev: ExpertActionState, formData: For
   const inquiryId = String(formData.get("inquiryId") ?? "");
   const verdict = String(formData.get("verdict") ?? "");
   const summary = String(formData.get("summary") ?? "").trim().slice(0, 2000);
-  if (!isExpertiseVerdict(verdict)) return { error: "Выберите итоговый вердикт" };
-  if (summary.length < 10) return { error: "Опишите выводы экспертизы подробнее (от 10 символов)" };
+  const values = { verdict, summary };
+  if (!isExpertiseVerdict(verdict)) return { error: "Выберите итоговый вердикт", values };
+  if (summary.length < 10) return { error: "Опишите выводы экспертизы подробнее (от 10 символов)", values };
 
   const i = await store.getInquiry(inquiryId);
   if (!i || !isOpenStage(stageOf(i))) return { error: "Сделка не найдена или закрыта" };

@@ -1,10 +1,17 @@
 :root {
   --paper: #f3efe7;
+  --bg: var(--paper);
+  --surface: #faf7f1;
+  --surface-input: #ffffff;
   --ink: #1f1d1a;
   --ink-2: #6e675d;
   --line: #d9d2c5;
   --accent: #2f3a33;
+  --accent-soft: rgba(47, 58, 51, 0.09);
+  --amber: #7a5c38;
+  --amber-soft: rgba(122, 92, 56, 0.11);
   --danger: #8a3b2e;
+  --danger-soft: rgba(138, 59, 46, 0.08);
   /* Одна кривая на весь сайт */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }

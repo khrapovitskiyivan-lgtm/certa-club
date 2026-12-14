@@ -59,17 +59,23 @@ async function InviteContent({ params }: { params: Promise<{ code: string }> }) 
           <h1 className={s.title}>Приглашение недействительно</h1>
           <p className={s.lead}>
             {check.reason === "used"
-              ? "По этому приглашению уже прошла регистрация."
+              ? "Вы уже зарегистрировались по этому приглашению. Для входа используйте почту и пароль."
               : check.reason === "expired"
-                ? "Срок действия приглашения истёк."
+                ? "Срок действия приглашения истёк. Если вы считаете, что это ошибка, обратитесь к тому, кто вас пригласил."
                 : check.reason === "revoked"
-                  ? "Приглашение отозвано."
-                : "Мы не нашли такого приглашения."}{" "}
-            Если вы считаете, что это ошибка, обратитесь к тому, кто вас пригласил.
+                  ? "Приглашение отозвано. Если вы считаете, что это ошибка, обратитесь к тому, кто вас пригласил."
+                  : "Мы не нашли такого приглашения. Проверьте код или обратитесь к тому, кто вас пригласил."}
           </p>
-          <Link href="/" className={s.back}>
-            На главную
-          </Link>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+            {check.reason === "used" && (
+              <Link href="/login" className={s.submit} style={{ display: "inline-flex", alignItems: "center" }}>
+                Войти в клуб
+              </Link>
+            )}
+            <Link href="/" className={s.back}>
+              На главную
+            </Link>
+          </div>
         </div>
       </main>
     );

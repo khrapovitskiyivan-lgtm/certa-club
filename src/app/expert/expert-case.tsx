@@ -96,11 +96,19 @@ export function ExpertCase({ inquiryId, expertise }: { inquiryId: string; expert
         {showDecline && (
           <form action={declineAction} className={cc.rejectForm}>
             <input type="hidden" name="inquiryId" value={inquiryId} />
-            <input name="declineReason" className={s.input} placeholder="Причина отказа (конфликт интересов, сроки, не ваш профиль)" maxLength={500} required />
+            <input
+              key={declineState.values?.declineReason ?? "decline-empty"}
+              name="declineReason"
+              defaultValue={declineState.values?.declineReason ?? ""}
+              className={s.input}
+              placeholder="Причина (конфликт интересов, сроки, не ваш профиль)"
+              maxLength={500}
+              required
+            />
             {declineState.error && <p className={s.fieldError}>{declineState.error}</p>}
             <div style={{ display: "flex", gap: 14 }}>
               <button type="submit" className={cc.danger} disabled={declinePending}>
-                {declinePending ? "Отправляем" : "Подтвердить отказ"}
+                {declinePending ? "Отправляем" : "Отклонить заявку"}
               </button>
               <button type="button" className={cc.danger} style={{ color: "var(--ink-2)" }} onClick={() => setShowDecline(false)}>
                 Отмена
@@ -116,14 +124,16 @@ export function ExpertCase({ inquiryId, expertise }: { inquiryId: string; expert
     return (
       <form action={intakeAction} style={{ display: "grid", gap: 14, marginTop: 16 }}>
         <input type="hidden" name="inquiryId" value={inquiryId} />
-        <p className={c.cardCat}>Шаг 1 · Фиксация приёма вещи на осмотр (Chain of Custody)</p>
+        <p className={c.cardCat}>Шаг 1 · Фиксация приёма вещи на осмотр</p>
         <div className={s.field}>
           <label htmlFor={`intake-${inquiryId}`} className={s.label}>
             Серийный номер, состояние при приёме и комплектность
           </label>
           <textarea
+            key={intakeState.values?.intakeNote ?? "intake-empty"}
             id={`intake-${inquiryId}`}
             name="intakeNote"
+            defaultValue={intakeState.values?.intakeNote ?? ""}
             rows={3}
             maxLength={2000}
             className={s.input}
@@ -192,7 +202,14 @@ export function ExpertCase({ inquiryId, expertise }: { inquiryId: string; expert
           <label htmlFor={`verdict-${inquiryId}`} className={s.label}>
             Вердикт
           </label>
-          <select id={`verdict-${inquiryId}`} name="verdict" className={s.select} defaultValue="" required>
+          <select
+            key={reportState.values?.verdict ?? "verdict-empty"}
+            id={`verdict-${inquiryId}`}
+            name="verdict"
+            className={s.select}
+            defaultValue={reportState.values?.verdict ?? ""}
+            required
+          >
             <option value="" disabled>
               Выберите вердикт
             </option>
@@ -208,8 +225,10 @@ export function ExpertCase({ inquiryId, expertise }: { inquiryId: string; expert
             Вывод и использованные методы проверки
           </label>
           <textarea
+            key={reportState.values?.summary ?? "summary-empty"}
             id={`summary-${inquiryId}`}
             name="summary"
+            defaultValue={reportState.values?.summary ?? ""}
             rows={4}
             maxLength={2000}
             className={s.input}

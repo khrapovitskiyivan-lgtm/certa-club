@@ -19,7 +19,9 @@ export default function LinkPage() {
       <div className={s.narrow}>
         <p className={s.mark}>Certa</p>
         <h1 className={s.title}>Вход в клуб</h1>
-        <p className={s.lead}>Нажмите, чтобы продолжить. Затем включите вход по Face ID на этом устройстве.</p>
+        <p className={s.lead}>
+          Нажмите кнопку ниже, чтобы войти в клуб. Если вы сбрасывали пароль, новый можно задать в разделе «Пароль и вход».
+        </p>
         <Suspense fallback={null}>
           <LinkForm />
         </Suspense>

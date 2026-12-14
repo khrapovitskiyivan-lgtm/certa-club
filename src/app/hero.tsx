@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { browserSupportsWebAuthnAutofill, startAuthentication } from "@simplewebauthn/browser";
@@ -14,21 +13,20 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 const LETTERS = "CERTA".split("");
 const SEEN_KEY = "certa.intro.seen";
 
-// Длительность интро в секундах. Само интро на CSS (hero.module.css): оно идёт и без скриптов,
-// иначе при медленной загрузке JS страница остаётся пустой.
+// Длительность интро в секундах. Само интро на CSS (hero.module.css): оно идёт и без скриптов.
 const INTRO = 2.4;
+
+type EntryMode = null | "login" | "invite";
 
 export function Hero() {
   const reduced = useReducedMotion();
-  // skip: интро нельзя ждать, любое действие доводит его до финала.
   const [skip, setSkip] = useState(false);
   const [done, setDone] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<EntryMode>(null);
   const doneRef = useRef(false);
   const instant = Boolean(reduced) || skip;
 
   useEffect(() => {
-    // На повторном визите интро сразу в финале. Читаем после гидратации, чтобы HTML сервера и клиента совпадал.
     try {
       if (sessionStorage.getItem(SEEN_KEY)) {
         doneRef.current = true;
@@ -45,7 +43,6 @@ export function Hero() {
       doneRef.current = true;
       setDone(true);
     }, instant ? 0 : total);
-    // Пропуск только во время интро: перемонтирование доводит всё до финала мгновенно.
     const stop = () => {
       if (doneRef.current) return;
       doneRef.current = true;
@@ -80,23 +77,23 @@ export function Hero() {
 
       <div className={s.invite}>
         <AnimatePresence mode="wait" initial={false}>
-          {open ? (
-            <CodeForm key="form" onClose={() => setOpen(false)} />
+          {mode ? (
+            <EntryCard key="card" mode={mode} onSwitch={setMode} onClose={() => setMode(null)} />
           ) : (
             <motion.div
               key="btn"
               className={s.inviteRow}
               exit={{ opacity: 0, transition: { duration: 0.15 } }}
             >
-              <button type="button" className={s.inviteBtn} onClick={() => setOpen(true)}>
-                Вход по приглашению
+              <button type="button" className={s.inviteBtn} onClick={() => setMode("login")}>
+                Войти
               </button>
               <span className={s.inviteSep} aria-hidden>
                 ·
               </span>
-              <Link href="/login" className={s.inviteBtn}>
-                Для участников
-              </Link>
+              <button type="button" className={s.inviteBtn} onClick={() => setMode("invite")}>
+                У меня приглашение
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
@@ -105,18 +102,27 @@ export function Hero() {
   );
 }
 
-function CodeForm({ onClose }: { onClose: () => void }) {
+function EntryCard({
+  mode,
+  onSwitch,
+  onClose,
+}: {
+  mode: "login" | "invite";
+  onSwitch: (m: "login" | "invite") => void;
+  onClose: () => void;
+}) {
   const [state, action, pending] = useActionState<CodeState, FormData>(enterCode, {});
+  const [busyPasskey, setBusyPasskey] = useState(false);
+  const [passkeyErr, setPasskeyErr] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  // Введена почта: показываем поле пароля и «Забыли пароль?».
-  const [value, setValue] = useState(state.email ?? "");
-  const isEmail = value.includes("@");
-  useEffect(() => ref.current?.focus(), []);
 
-  // Вход участника без ввода: если на устройстве есть ключ клуба, система сама предложит его
-  // в подсказках поля. Постороннему ничего не показывается.
   useEffect(() => {
+    ref.current?.focus();
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== "login") return;
     let active = true;
     (async () => {
       if (!(await browserSupportsWebAuthnAutofill())) return;
@@ -126,70 +132,139 @@ function CodeForm({ onClose }: { onClose: () => void }) {
         const r = await passkeyAuthenticationVerify(response);
         if (active && r.ok) router.push(r.next);
       } catch {
-        // Пользователь не выбрал ключ или ввёл код приглашения: ничего не делаем.
+        // Пользователь не выбрал ключ: остаётся обычный ввод почты и пароля.
       }
     })();
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [mode, router]);
+
+  async function onPasskey() {
+    setBusyPasskey(true);
+    setPasskeyErr(null);
+    try {
+      const options = await passkeyAuthenticationOptions();
+      const response = await startAuthentication({ optionsJSON: options });
+      const r = await passkeyAuthenticationVerify(response);
+      if (r.ok) router.push(r.next);
+      else setPasskeyErr(r.error);
+    } catch {
+      setPasskeyErr("На этом устройстве нет сохранённого ключа входа. Войдите по почте и паролю выше.");
+    } finally {
+      setBusyPasskey(false);
+    }
+  }
+
+  const errText = state.error ?? (mode === "login" ? passkeyErr : null);
 
   return (
-    <motion.form
-      action={action}
-      noValidate
-      className={s.form}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } }}
-      exit={{ opacity: 0, transition: { duration: 0.25 } }}
+    <motion.div
+      className={s.card}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE } }}
+      exit={{ opacity: 0, transition: { duration: 0.2 } }}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
-      <label className={s.srOnly} htmlFor="code">
-        Код приглашения или почта участника
-      </label>
-      <input
-        ref={ref}
-        id="code"
-        name="code"
-        className={s.input}
-        placeholder="Код приглашения или почта"
-        autoComplete="username webauthn"
-        spellCheck={false}
-        defaultValue={state.email ?? ""}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      {!isEmail && (
-        <button type="submit" className={s.submit} disabled={pending} aria-label="Продолжить">
-          {pending ? "…" : "→"}
+      <div className={s.modeTabs} role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "login"}
+          className={mode === "login" ? s.modeTabActive : s.modeTab}
+          onClick={() => {
+            setPasskeyErr(null);
+            onSwitch("login");
+          }}
+        >
+          Войти
         </button>
-      )}
-      {/* Поле пароля в DOM всегда: менеджер паролей заполняет пару почта+пароль сразу, до ввода «@» оно скрыто визуально */}
-      <label className={s.srOnly} htmlFor="password">
-        Пароль
-      </label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        className={isEmail ? `${s.input} ${s.password}` : s.srOnly}
-        tabIndex={isEmail ? undefined : -1}
-        placeholder="Пароль"
-        autoComplete="current-password"
-      />
-      {isEmail && (
-        <>
-          <button type="submit" className={s.submit} disabled={pending} aria-label="Войти">
-            {pending ? "…" : "→"}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "invite"}
+          className={mode === "invite" ? s.modeTabActive : s.modeTab}
+          onClick={() => {
+            setPasskeyErr(null);
+            onSwitch("invite");
+          }}
+        >
+          У меня приглашение
+        </button>
+      </div>
+
+      {mode === "login" ? (
+        <form action={action} noValidate className={s.cardForm}>
+          <input type="hidden" name="source" value="login" />
+          <div className={s.field}>
+            <label className={s.label} htmlFor="hero-email">
+              Почта
+            </label>
+            <input
+              ref={ref}
+              id="hero-email"
+              name="code"
+              type="email"
+              className={s.cardInput}
+              placeholder="name@example.com"
+              autoComplete="username webauthn"
+              spellCheck={false}
+              defaultValue={state.email ?? ""}
+            />
+          </div>
+          <div className={s.field}>
+            <label className={s.label} htmlFor="hero-password">
+              Пароль
+            </label>
+            <input
+              id="hero-password"
+              name="password"
+              type="password"
+              className={s.cardInput}
+              placeholder="Введите пароль"
+              autoComplete="current-password"
+            />
+          </div>
+          <button type="submit" className={s.primaryBtn} disabled={pending}>
+            {pending ? "Проверяем" : "Войти в клуб"}
+          </button>
+          <button type="button" className={s.secondaryBtn} onClick={onPasskey} disabled={busyPasskey}>
+            {busyPasskey ? "Ждём подтверждения" : "Войти по Face ID или отпечатку"}
           </button>
           <button type="submit" name="intent" value="link" className={s.forgot} disabled={pending}>
             Забыли пароль?
           </button>
-        </>
+        </form>
+      ) : (
+        <form action={action} noValidate className={s.cardForm}>
+          <input type="hidden" name="source" value="invite" />
+          <div className={s.field}>
+            <label className={s.label} htmlFor="hero-invite">
+              Код приглашения
+            </label>
+            <input
+              ref={ref}
+              id="hero-invite"
+              name="code"
+              type="text"
+              className={s.cardInput}
+              placeholder="Например: CERTA-XXXX"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          <button type="submit" className={s.primaryBtn} disabled={pending}>
+            {pending ? "Проверяем" : "Открыть приглашение"}
+          </button>
+        </form>
       )}
-      <p className={state.error ? s.error : s.notice} role="status" aria-live="polite">
-        {state.error ?? state.notice ?? ""}
-      </p>
-      {state.error && (
+
+      {(errText || state.notice) && (
+        <p className={errText ? s.error : s.notice} role="status" aria-live="polite">
+          {errText ?? state.notice}
+        </p>
+      )}
+      {errText && (
         <p className={s.helpNote}>
           <CuratorContact prefix="Помощь со входом: " />
         </p>
@@ -197,6 +272,6 @@ function CodeForm({ onClose }: { onClose: () => void }) {
       <button type="button" className={s.closeBtn} onClick={onClose}>
         Закрыть
       </button>
-    </motion.form>
+    </motion.div>
   );
 }

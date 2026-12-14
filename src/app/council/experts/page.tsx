@@ -49,27 +49,29 @@ async function Content() {
         <p className={s.hint}>
           Участники видят профиль только с письменного согласия эксперта и отметкой «Показывать». Контактов в профиле нет: связь через куратора.
         </p>
-        {experts.map((x) => (
-          <details key={x.id} className={c.card}>
-            <summary className={c.name}>
-              {x.fullName}{" "}
-              <span className={s.hint}>
-                · {EXPERT_FIELDS[x.field]} · {x.published ? `виден как «${displayName(x)}»` : "скрыт"}
-                {x.memberId && memberById.get(x.memberId) ? ` · аккаунт ${memberById.get(x.memberId)!.pseudonym}` : ""}
-              </span>
-            </summary>
-            <ExpertForm key={x.updatedAt} expert={x} members={activeMembers} />
-            <div style={{ marginTop: 16 }}>
-              <ConfirmForm
-                action={deleteExpertAction}
-                fields={[{ name: "id", value: x.id }]}
-                label="Удалить профиль"
-                confirmText="Удалить профиль эксперта?"
-                className={c.danger}
-              />
-            </div>
-          </details>
-        ))}
+        <div className={c.cardList}>
+          {experts.map((x) => (
+            <details key={x.id} className={c.card}>
+              <summary className={c.name}>
+                {x.fullName}{" "}
+                <span className={s.hint}>
+                  · {EXPERT_FIELDS[x.field]} · {x.published ? `виден как «${displayName(x)}»` : "скрыт"}
+                  {x.memberId && memberById.get(x.memberId) ? ` · аккаунт ${memberById.get(x.memberId)!.pseudonym}` : ""}
+                </span>
+              </summary>
+              <ExpertForm key={x.updatedAt} expert={x} members={activeMembers} />
+              <div style={{ marginTop: 16 }}>
+                <ConfirmForm
+                  action={deleteExpertAction}
+                  fields={[{ name: "id", value: x.id }]}
+                  label="Удалить профиль"
+                  confirmText="Удалить профиль эксперта?"
+                  className={c.danger}
+                />
+              </div>
+            </details>
+          ))}
+        </div>
       </section>
       <section className={c.section}>
         <h2 className={c.h2}>Добавить эксперта</h2>

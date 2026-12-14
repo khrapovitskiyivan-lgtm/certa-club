@@ -17,11 +17,13 @@ export async function saveExpertAction(_prev: ExpertFormState, formData: FormDat
   const raw = Object.fromEntries([...formData].map(([k, v]) => [k, String(v)]));
   const r = validateExpert(raw);
   if (!r.ok) return { errors: r.errors, values: raw };
+  let linkedMember: Awaited<ReturnType<typeof store.getMember>> | undefined;
   if (r.data.memberId) {
     const linked = await store.getMember(r.data.memberId);
     if (!linked || linked.status !== "active" || linked.blockedAt) {
       return { formError: "Выбранный участник не найден или неактивен", values: raw };
     }
+    linkedMember = linked;
   }
   const id = String(formData.get("id") ?? "");
   const prev = id ? await store.getExpert(id) : undefined;
@@ -36,6 +38,14 @@ export async function saveExpertAction(_prev: ExpertFormState, formData: FormDat
     updatedAt: now,
   };
   await store.putExpert(e);
+  if (linkedMember && (linkedMember.role ?? "member") === "member") {
+    await store.updateMember(linkedMember.id, { role: "expert" });
+    await logEvent(
+      "role_changed",
+      `Роль ${linkedMember.pseudonym}: участник → эксперт (автоматически при привязке профиля эксперта, ${me.pseudonym})`,
+      linkedMember.id,
+    );
+  }
   const what = !prev
     ? "Добавлен эксперт"
     : prev.published !== e.published
@@ -46,6 +56,8 @@ export async function saveExpertAction(_prev: ExpertFormState, formData: FormDat
   await logEvent("expert_saved", `${what}: ${e.fullName} (${me.pseudonym})`, me.id);
   revalidatePath("/council/experts");
   revalidatePath("/club/experts");
+  revalidatePath("/council");
+  revalidatePath("/expert");
   return { saved: Date.now() };
 }
 
