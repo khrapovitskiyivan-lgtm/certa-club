@@ -497,15 +497,15 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                           inline
                         />
                       )}
-                      {m.id !== me.id && (keyCount.get(m.id) ?? 0) > 0 && (
+                      {m.id !== me.id && ((keyCount.get(m.id) ?? 0) > 0 || Boolean(m.totpEnabledAt)) && (
                         <span style={{ marginLeft: 12 }}>
                           <ConfirmForm
                             action={resetKeysAction}
                             fields={[{ name: "id", value: m.id }]}
-                            label={`Сбросить ключи (${keyCount.get(m.id)})`}
-                            confirmText="Сбросить ключи входа?"
+                            label="Сбросить защиту"
+                            confirmText="Сбросить ключи и 2FA-код участника?"
                             className={c.danger}
-                            title="Если участник потерял устройства: ключи удаляются, он входит по почте и создаёт новый"
+                            title="Если участник потерял телефон и коды: сбрасываются ключи и 2FA, он входит по паролю и настраивает заново"
                             inline
                           />
                         </span>

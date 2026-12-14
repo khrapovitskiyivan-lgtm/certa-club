@@ -141,9 +141,18 @@ describe("очистка полей, снятие лотов, CAS сделок �
     expect(await fileStore.redeem("h-pseudo-1", baseMember, now)).toBe("ok");
     expect(await fileStore.redeem("h-pseudo-2", { ...baseMember, id: "m-p2", email: "two@x.test", pseudonym: "коллекционер" }, now)).toBe("pseudonym_taken");
 
-    await fileStore.addCredential({ id: "cred-p1", memberId: "m-p1", publicKey: "pk", counter: 0, createdAt: now.toISOString() });
+    await fileStore.addCredential({ id: "cred-p1", memberId: "m-p1", publicKey: "pk", counter: 0, label: "iPhone · Safari", createdAt: now.toISOString() });
+    await fileStore.addCredential({ id: "cred-p2", memberId: "m-p1", publicKey: "pk2", counter: 0, label: "Windows · Chrome", createdAt: now.toISOString() });
     const counts = await fileStore.countCredentialsByMember();
-    expect(counts.get("m-p1")).toBe(1);
+    expect(counts.get("m-p1")).toBe(2);
+    expect(await fileStore.deleteCredential("m-p1", "cred-p1")).toBe(true);
+    expect(await fileStore.deleteCredential("m-p1", "missing")).toBe(false);
+    expect((await fileStore.listCredentials("m-p1")).map((c) => c.id)).toEqual(["cred-p2"]);
+
+    await fileStore.updateMember("m-p1", { totpSecretEnc: "v1.x", totpEnabledAt: now.toISOString(), totpRecoveryHashes: ["h1"] });
+    expect((await fileStore.getMember("m-p1"))?.totpSecretEnc).toBe("v1.x");
+    await fileStore.updateMember("m-p1", { totpSecretEnc: null, totpEnabledAt: null, totpRecoveryHashes: null });
+    expect((await fileStore.getMember("m-p1"))?.totpSecretEnc).toBeNull();
     expect((await fileStore.listCouncilMembers()).some((m) => m.id === "m-p1")).toBe(true);
 
     await fileStore.addListing({ ...lot(), id: "l-photo", photos: ["/api/file/u/a/photo/p1.jpg"], status: "active" });

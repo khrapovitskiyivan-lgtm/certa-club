@@ -1,5 +1,7 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -19,7 +21,34 @@ import {
   takeChallenge,
 } from "@/server/session";
 import { store, type Member } from "@/server/store";
-import { freshMember, startMemberSession, strongSession } from "@/server/auth";
+import { currentMember, freshMember, startMemberSession, strongSession } from "@/server/auth";
+
+function deviceLabelFromUa(ua: string | null): string {
+  if (!ua) return "Устройство";
+  const os = /iPhone/i.test(ua)
+    ? "iPhone"
+    : /iPad/i.test(ua)
+      ? "iPad"
+      : /Android/i.test(ua)
+        ? "Android"
+        : /Windows/i.test(ua)
+          ? "Windows"
+          : /Macintosh|Mac OS X/i.test(ua)
+            ? "Mac"
+            : "Устройство";
+  const browser = /YaBrowser/i.test(ua)
+    ? "Яндекс"
+    : /Edg\//i.test(ua)
+      ? "Edge"
+      : /Chrome\//i.test(ua) || /CriOS/i.test(ua)
+        ? "Chrome"
+        : /Firefox\//i.test(ua)
+          ? "Firefox"
+          : /Safari\//i.test(ua)
+            ? "Safari"
+            : "";
+  return browser ? `${os} · ${browser}` : os;
+}
 
 type Result = { ok: true; next: string } | { ok: false; error: string };
 
@@ -79,6 +108,7 @@ export async function passkeyRegistrationVerify(response: RegistrationResponseJS
     });
     if (!v.verified) return { ok: false, error: "Не удалось подтвердить устройство" };
     const c = v.registrationInfo.credential;
+    const ua = (await headers()).get("user-agent");
     await store.addCredential({
       id: c.id,
       memberId: m.id,
@@ -87,6 +117,7 @@ export async function passkeyRegistrationVerify(response: RegistrationResponseJS
       transports: c.transports,
       deviceType: v.registrationInfo.credentialDeviceType,
       backedUp: v.registrationInfo.credentialBackedUp,
+      label: deviceLabelFromUa(ua),
       createdAt: new Date().toISOString(),
     });
   } catch {
@@ -105,12 +136,35 @@ export async function passkeyRegistrationVerify(response: RegistrationResponseJS
   return { ok: true, next: home(m) };
 }
 
-export async function passkeyAuthenticationOptions(): Promise<PublicKeyCredentialRequestOptionsJSON> {
+export async function passkeyAuthenticationOptions(forCurrentMember = false): Promise<PublicKeyCredentialRequestOptionsJSON> {
   const { rpID } = relyingParty();
-  // Без списка ключей: устройство само предложит ключ клуба, если он есть (вход без ввода почты).
-  const options = await generateAuthenticationOptions({ rpID, userVerification: "required" });
+  const me = forCurrentMember ? await currentMember() : null;
+  const allowCredentials = me
+    ? (await store.listCredentials(me.id)).map((c) => ({
+        id: c.id,
+        transports: c.transports,
+      }))
+    : undefined;
+  const options = await generateAuthenticationOptions({
+    rpID,
+    userVerification: "required",
+    ...(allowCredentials && allowCredentials.length > 0 ? { allowCredentials } : {}),
+  });
   await setChallenge({ purpose: "auth", challenge: options.challenge });
   return options;
+}
+
+export async function deleteOwnPasskeyAction(formData: FormData): Promise<void> {
+  const me = await currentMember();
+  if (!me) return;
+  if (me.role === "council" && !(await strongSession())) return;
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) return;
+  if (await store.deleteCredential(me.id, id)) {
+    await logEvent("passkey_removed", `Удалён ключ устройства: ${me.pseudonym}`, me.id);
+  }
+  revalidatePath("/club/password");
+  revalidatePath("/council");
 }
 
 export async function passkeyAuthenticationVerify(response: AuthenticationResponseJSON): Promise<Result> {

@@ -141,7 +141,7 @@ export function AppHeaderNav({
                 </Link>
               )}
               <Link href="/club/password" onClick={closeMenus}>
-                Пароль
+                Пароль и вход
               </Link>
               <form action={logoutAction}>
                 <button type="submit" className={h.linkBtn}>
@@ -166,7 +166,7 @@ export function AppHeaderNav({
               </Link>
             )}
             <Link href="/club/password" onClick={closeMenus}>
-              Пароль
+              Пароль и вход
             </Link>
             <form action={logoutAction}>
               <button type="submit" className={h.linkBtn}>

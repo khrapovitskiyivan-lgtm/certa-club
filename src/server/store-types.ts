@@ -41,6 +41,12 @@ export type Member = {
   activatedAt?: string;
   // Версия сессий: увеличивается при смене пароля, «выйти везде» и блокировке.
   sessionVersion?: number;
+  // Второй фактор (TOTP) для кабинета совета: шифрованный секрет, отметка последней проверки и резервные коды.
+  totpSecretEnc?: string | null;
+  totpPendingEnc?: string | null;
+  totpEnabledAt?: string | null;
+  totpLastStep?: number | null;
+  totpRecoveryHashes?: string[] | null;
   // Блокировка советом: вход и действующие сессии не работают.
   blockedAt?: string | null;
   createdAt: string;
@@ -59,6 +65,7 @@ export type Credential = {
   transports?: string[];
   deviceType?: string;
   backedUp?: boolean;
+  label?: string;
   createdAt: string;
 };
 
@@ -167,6 +174,7 @@ export type Store = {
   updateCredentialCounter(id: string, counter: number): Promise<void>;
   // Удалить все ключи участника (сброс советом при потере устройств). Возвращает число удалённых.
   deleteCredentials(memberId: string): Promise<number>;
+  deleteCredential(memberId: string, credentialId: string): Promise<boolean>;
   getInvite(codeHash: string): Promise<Invite | undefined>;
   listInvites(): Promise<Invite[]>;
   addInvite(invite: Invite): Promise<void>;

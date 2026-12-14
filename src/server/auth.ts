@@ -28,6 +28,8 @@ export const uploadLimiter = limiter("upload", 60, 15 * 60 * 1000);
 export const inquiryLimiter = limiter("inquiry", 20, 60 * 60 * 1000);
 // Рекомендации знакомых: не больше 5 в час на участника.
 export const recommendLimiter = limiter("recommend", 5, 60 * 60 * 1000);
+// Подтверждение 6-значного кода TOTP или резервного кода: не больше 8 попыток за 15 минут.
+export const totpLimiter = limiter("totp", 8, 15 * 60 * 1000);
 
 // X-Forwarded-For задаёт клиент. Доверяем только последней записи, которую добавил наш прокси,
 // и только если прокси явно включён (CERTA_TRUST_PROXY=1). Иначе адрес неизвестен (null),

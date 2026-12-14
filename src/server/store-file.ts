@@ -257,6 +257,16 @@ export const fileStore: Store = {
       return before - d.credentials.length;
     });
   },
+  deleteCredential(memberId, credentialId) {
+    return exclusive(async () => {
+      const d = await load();
+      const before = (d.credentials ?? []).length;
+      d.credentials = (d.credentials ?? []).filter((c) => !(c.memberId === memberId && c.id === credentialId));
+      if (d.credentials.length === before) return false;
+      await save(d);
+      return true;
+    });
+  },
   updateCredentialCounter(id, counter) {
     return exclusive(async () => {
       const d = await load();

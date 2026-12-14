@@ -128,9 +128,9 @@ export async function setRoleAction(formData: FormData): Promise<void> {
   revalidatePath("/council");
 }
 
-// Сброс ключей входа: участник потерял устройства. Все его ключи удаляются, сессии гаснут.
-// Дальше он входит по почте и паролю и создаёт новый ключ; член совета без ключа попадёт в кабинет только после этого.
-// Свои ключи сбросить нельзя: это делает другой член совета.
+// Сброс защиты входа: участник потерял телефон, коды и устройства. Удаляются ключи и 2FA-код, сессии гаснут.
+// Дальше он входит по почте и паролю и заново настраивает 6-значный код или ключ.
+// Себе сбросить нельзя: это делает второй член совета.
 export async function resetKeysAction(formData: FormData): Promise<void> {
   const me = await currentCouncil();
   if (!me) return;
@@ -139,14 +139,24 @@ export async function resetKeysAction(formData: FormData): Promise<void> {
   const m = await store.getMember(id);
   if (!m) return;
   const n = await store.deleteCredentials(id);
-  if (n === 0) return;
+  const hadTotp = Boolean(m.totpSecretEnc || m.totpPendingEnc || m.totpEnabledAt);
+  if (n === 0 && !hadTotp) return;
+  if (hadTotp) {
+    await store.updateMember(id, {
+      totpSecretEnc: null,
+      totpPendingEnc: null,
+      totpEnabledAt: null,
+      totpLastStep: null,
+      totpRecoveryHashes: null,
+    });
+  }
   await revokeSessions(m);
-  await logEvent("passkey_reset", `Сброшены ключи входа (${n}): ${m.pseudonym} (${me.pseudonym})`, id);
+  await logEvent("passkey_reset", `Сброшена защита входа (ключи: ${n}${hadTotp ? ", 2FA" : ""}): ${m.pseudonym} (${me.pseudonym})`, id);
   after(() =>
     sendMail(
       m.email,
-      "Certa: ключи входа сброшены",
-      `Совет клуба сбросил ваши ключи входа (Face ID или отпечаток). Войдите на сайт по почте и паролю и создайте новый ключ.
+      "Certa: сброшена защита входа",
+      `Совет клуба сбросил ваши ключи и код подтверждения входа. Войдите на сайт по почте и паролю и настройте защиту заново.
 
 Если вы об этом не просили, сразу свяжитесь с куратором клуба.
 
@@ -154,6 +164,7 @@ ${baseUrl()}/login`,
     ),
   );
   revalidatePath("/council");
+  revalidatePath("/club/password");
 }
 
 // Блокировка участника: все его сессии гаснут сразу, вход закрыт. Себя заблокировать нельзя,
