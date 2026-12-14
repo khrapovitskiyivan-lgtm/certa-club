@@ -6,6 +6,7 @@ import { EXPERT_FIELDS, displayName } from "@/core/expert";
 import { councilRedirect, currentCouncil } from "@/server/auth";
 import { store } from "@/server/store";
 import { AppHeader } from "../../app-header";
+import { ConfirmForm } from "@/app/confirm-submit";
 import { deleteExpertAction } from "./actions";
 import { ExpertForm } from "./expert-form";
 import s from "../../invite/invite.module.css";
@@ -29,7 +30,11 @@ async function Content() {
   await connection();
   const me = await currentCouncil();
   if (!me) redirect(await councilRedirect());
-  const experts = await store.listExperts();
+  const [experts, members] = await Promise.all([store.listExperts(), store.listMembers()]);
+  const activeMembers = members
+    .filter((m) => m.status === "active" && !m.blockedAt)
+    .map(({ id, pseudonym, fullName, role }) => ({ id, pseudonym, fullName, role }));
+  const memberById = new Map(activeMembers.map((m) => [m.id, m]));
   return (
     <>
       <AppHeader me={me} area="council" />
@@ -50,21 +55,25 @@ async function Content() {
               {x.fullName}{" "}
               <span className={s.hint}>
                 · {EXPERT_FIELDS[x.field]} · {x.published ? `виден как «${displayName(x)}»` : "скрыт"}
+                {x.memberId && memberById.get(x.memberId) ? ` · аккаунт ${memberById.get(x.memberId)!.pseudonym}` : ""}
               </span>
             </summary>
-            <ExpertForm key={x.updatedAt} expert={x} />
-            <form action={deleteExpertAction} style={{ marginTop: 16 }}>
-              <input type="hidden" name="id" value={x.id} />
-              <button type="submit" className={c.danger}>
-                Удалить профиль
-              </button>
-            </form>
+            <ExpertForm key={x.updatedAt} expert={x} members={activeMembers} />
+            <div style={{ marginTop: 16 }}>
+              <ConfirmForm
+                action={deleteExpertAction}
+                fields={[{ name: "id", value: x.id }]}
+                label="Удалить профиль"
+                confirmText="Удалить профиль эксперта?"
+                className={c.danger}
+              />
+            </div>
           </details>
         ))}
       </section>
       <section className={c.section}>
         <h2 className={c.h2}>Добавить эксперта</h2>
-        <ExpertForm key={experts.length} />
+        <ExpertForm key={experts.length} members={activeMembers} />
       </section>
     </>
   );

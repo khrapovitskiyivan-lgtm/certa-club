@@ -10,6 +10,7 @@
   padding-bottom: 18px;
   border-bottom: 1px solid var(--line);
   position: relative;
+  white-space: nowrap;
 }
 
 .logo {
@@ -17,13 +18,14 @@
   font-size: 22px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+  flex-shrink: 0;
 }
 
-/* Служебное меню: мелко и приглушённо, чтобы не спорить с действиями */
+/* Служебное меню в одну строку на десктопе, без переносов */
 .inline {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 20px;
   font-size: 11px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -31,18 +33,71 @@
 }
 
 .inline a:hover,
-.linkBtn:hover {
+.linkBtn:hover,
+.profileSummary:hover {
   color: var(--ink);
 }
 
+.activeLink {
+  color: var(--ink);
+  border-bottom: 1px solid var(--accent);
+  padding-bottom: 2px;
+}
+
+.profileMenu {
+  position: relative;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.profileSummary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.profileSummary::-webkit-details-marker {
+  display: none;
+}
+
 .who {
-  color: var(--ink-2);
-  opacity: 0.75;
-  padding-right: 22px;
-  border-right: 1px solid var(--line);
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-transform: none;
   letter-spacing: 0.04em;
   font-size: 13px;
+}
+
+.profileDrop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 12px);
+  z-index: 20;
+  min-width: 180px;
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.profileRole {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--ink-2);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .linkBtn {
@@ -60,7 +115,7 @@
   display: none;
 }
 
-/* Действия витрины отдельной строкой */
+/* Действия витрины отдельной строкой, равноправные контурные кнопки */
 .actions {
   display: flex;
   gap: 12px;
@@ -92,7 +147,7 @@
   color: var(--ink-2);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 960px) {
   .inline {
     display: none;
   }
@@ -119,7 +174,7 @@
     position: absolute;
     right: 0;
     top: calc(100% + 1px);
-    z-index: 10;
+    z-index: 20;
     min-width: 220px;
     display: grid;
     gap: 16px;
@@ -133,10 +188,10 @@
   }
 
   .panel .who {
-    border-right: 0;
-    padding-right: 0;
+    max-width: none;
     padding-bottom: 12px;
     border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
   }
 
   .actions {

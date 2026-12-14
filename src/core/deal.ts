@@ -1,3 +1,6 @@
+import { curatorSignatureText } from "./curator";
+import type { Currency } from "./listing";
+
 // Этапы сделки по отклику. Куратор двигает этап вручную; порядок совпадает со сценарием сделки в презентациях.
 export const DEAL_STAGES = {
   new: "Новый отклик",
@@ -123,7 +126,7 @@ export function dealStatusMail(
       lines.push(`${k + 1}. ${name}${mark ? `: ${mark}` : ""}`);
     });
   }
-  lines.push("", `Все ваши сделки: ${dealsUrl}`, "", "Вопросы по сделке задавайте куратору, ответив на это письмо.");
+  lines.push("", `Все ваши сделки: ${dealsUrl}`, "", "Вопросы по сделке задавайте куратору, ответив на это письмо.", "", curatorSignatureText());
   return { subject: `Сделка «${d.title}»: ${p.title.toLowerCase()}`, text: lines.join("\n") };
 }
 
@@ -167,3 +170,97 @@ export type CheckMethod = keyof typeof CHECK_METHODS;
 export function isCheckMethod(x: string): x is CheckMethod {
   return Object.hasOwn(CHECK_METHODS, x);
 }
+
+export const EXPERTISE_VERDICTS = {
+  authentic: "Подлинность подтверждена",
+  issues: "Подлинно с замечаниями по состоянию",
+  rejected: "Подлинность не подтверждена",
+} as const;
+export type ExpertiseVerdict = keyof typeof EXPERTISE_VERDICTS;
+export function isExpertiseVerdict(x: string): x is ExpertiseVerdict {
+  return Object.hasOwn(EXPERTISE_VERDICTS, x);
+}
+
+export const EXPERTISE_STATUSES = {
+  assigned: "Назначен эксперт, ждёт подтверждения",
+  accepted: "Эксперт принял заявку",
+  declined: "Эксперт отклонил заявку",
+  received: "Вещь принята на осмотр",
+  completed: "Заключение готово",
+} as const;
+export type ExpertiseStatus = keyof typeof EXPERTISE_STATUSES;
+
+export type ExpertiseRecord = {
+  expertMemberId: string;
+  expertName: string;
+  status: ExpertiseStatus;
+  assignedAt: string;
+  assignedBy: string;
+  respondedAt?: string;
+  declineReason?: string;
+  receivedAt?: string;
+  intakeNote?: string;
+  intakePhotos?: string[];
+  completedAt?: string;
+  verdict?: ExpertiseVerdict;
+  summary?: string;
+  reportDoc?: { key: string; name: string };
+};
+
+export const SETTLEMENT_METHODS = {
+  accreditive: "Аккредитив в банке",
+  escrow: "Эскроу-счёт",
+  notary: "Депозит нотариуса",
+  other: "Иной согласованный способ",
+} as const;
+export type SettlementMethod = keyof typeof SETTLEMENT_METHODS;
+export function isSettlementMethod(x: string): x is SettlementMethod {
+  return Object.hasOwn(SETTLEMENT_METHODS, x);
+}
+
+export const DEAL_DOC_KINDS = {
+  expertise_terms: "Соглашение об экспертизе",
+  intake_act: "Акт приёма на осмотр",
+  contract: "Договор купли-продажи",
+  handover_act: "Акт приёма-передачи",
+  other: "Иной документ сделки",
+} as const;
+export type DealDocKind = keyof typeof DEAL_DOC_KINDS;
+export function isDealDocKind(x: string): x is DealDocKind {
+  return Object.hasOwn(DEAL_DOC_KINDS, x);
+}
+
+export type DealDocument = {
+  id: string;
+  kind: DealDocKind;
+  key: string;
+  name: string;
+  addedAt: string;
+  addedBy: string;
+};
+
+export type DealTerms = {
+  agreedAmount?: number;
+  agreedCurrency?: Currency;
+  expertiseCostNote?: string;
+  settlementMethod?: SettlementMethod;
+  settlementNote?: string;
+  buyerConfirmedTermsAt?: string;
+  sellerConfirmedTermsAt?: string;
+};
+
+export type DealDisclosure = {
+  buyerAgreedAt?: string;
+  sellerAgreedAt?: string;
+  revealedAt?: string;
+};
+
+export type DealDispute = {
+  status: "open" | "resolved";
+  openedBy: string;
+  openedAt: string;
+  reason: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolution?: string;
+};

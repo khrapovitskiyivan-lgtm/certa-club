@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CATEGORIES, formatAmount, REJECT_REASONS, type Listing } from "@/core/listing";
+import { CATEGORIES, detectContacts, formatAmount, REJECT_REASONS, specRows, specsText, type Listing } from "@/core/listing";
 import { fileUrl } from "@/core/upload";
 import { approveListingAction, rejectListingAction } from "./actions";
 import s from "../invite/invite.module.css";
@@ -36,6 +36,27 @@ export function ModerationQueue({ lots }: { lots: Listing[] }) {
                 {l.country}, {l.city}
                 {l.quiet ? " · тихий лот" : ""} · фото: {l.photos?.length ?? 0} · документы: {l.docs?.length ?? 0}
               </p>
+              {l.description && (
+                <p style={{ fontSize: 14, color: "var(--ink)", marginTop: 8, whiteSpace: "pre-wrap" }}>
+                  {l.description.length > 400 ? `${l.description.slice(0, 400)}…` : l.description}
+                </p>
+              )}
+              {(() => {
+                const rows = specRows(l.category, l.specs);
+                return rows.length > 0 ? (
+                  <p className={s.hint} style={{ marginTop: 6 }}>
+                    {rows.map((r) => `${r.label}: ${r.value}`).join(" · ")}
+                  </p>
+                ) : null;
+              })()}
+              {(() => {
+                const flags = detectContacts(`${l.title}\n${l.description}\n${specsText(l.specs)}`);
+                return flags.length > 0 ? (
+                  <p style={{ fontSize: 12, color: "var(--danger)", marginTop: 6 }}>
+                    Внимание: в тексте возможные контакты ({flags.join(", ")}).
+                  </p>
+                ) : null;
+              })()}
               {l.docs?.map((d) => (
                 <p key={d.key} className={s.hint}>
                   <a href={fileUrl(d.key)} style={{ textDecoration: "underline" }}>
@@ -50,7 +71,7 @@ export function ModerationQueue({ lots }: { lots: Listing[] }) {
               <input type="hidden" name="id" value={l.id} />
               <input type="hidden" name="rev" value={l.rev ?? 0} />
               <button type="submit" className={s.submit}>
-                Опубликовать
+                {l.quiet ? "Принять в закрытый каталог" : "Опубликовать"}
               </button>
             </form>
             <form action={rejectListingAction} className={c.rejectForm}>
@@ -58,7 +79,7 @@ export function ModerationQueue({ lots }: { lots: Listing[] }) {
               <input type="hidden" name="rev" value={l.rev ?? 0} />
               <select name="reason" className={s.select} defaultValue="" required>
                 <option value="" disabled>
-                  Причина отказа
+                  Причина возврата на доработку
                 </option>
                 {Object.entries(REJECT_REASONS).map(([k, v]) => (
                   <option key={k} value={k}>

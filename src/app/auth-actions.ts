@@ -3,8 +3,8 @@
 import { redirect } from "next/navigation";
 import { hashToken } from "@/core/entry";
 import { logEvent } from "@/server/events";
-import { hashPassword, verifyPassword } from "@/server/password";
-import { currentMember, revokeSessions, startMemberSession } from "@/server/auth";
+import { hashPassword, MAX_PASSWORD_LEN, verifyPassword } from "@/server/password";
+import { currentMember, passwordChangeLimiter, revokeSessions, startMemberSession, strongSession } from "@/server/auth";
 import { endSession } from "@/server/session";
 import { store } from "@/server/store";
 
@@ -32,17 +32,22 @@ export type SetPasswordState = { error?: string; done?: boolean };
 export async function setPasswordAction(_prev: SetPasswordState, formData: FormData): Promise<SetPasswordState> {
   const m = await currentMember();
   if (!m) return { error: "Войдите заново" };
+  if (!(await passwordChangeLimiter.hit(m.id))) return { error: "Слишком много попыток. Попробуйте через 15 минут" };
+  const currentPassword = String(formData.get("currentPassword") ?? "");
+  if (currentPassword.length > MAX_PASSWORD_LEN) return { error: "Неверный текущий пароль" };
   // Смена существующего пароля только с текущим: украденная сессия не должна давать захват входа.
-  if (m.passwordHash && !(await verifyPassword(String(formData.get("currentPassword") ?? ""), m.passwordHash))) {
+  if (m.passwordHash && !(await verifyPassword(currentPassword, m.passwordHash))) {
     return { error: "Неверный текущий пароль" };
   }
   const password = String(formData.get("password") ?? "");
   if (password.length < 8) return { error: "Не короче 8 символов" };
+  if (password.length > MAX_PASSWORD_LEN) return { error: "Пароль слишком длинный" };
   if (password !== String(formData.get("passwordConfirm") ?? "")) return { error: "Пароли не совпадают" };
+  const wasStrong = await strongSession();
   await store.updateMember(m.id, { passwordHash: await hashPassword(password) });
   // Смена пароля гасит сессии на всех других устройствах; это устройство остаётся в клубе.
   await revokeSessions(m);
-  await startMemberSession(m.id);
+  await startMemberSession(m.id, wasStrong);
   await logEvent("password_set", `${m.passwordHash ? "Сменён" : "Задан"} пароль, другие сессии закрыты: ${m.pseudonym}`, m.id);
   return { done: true };
 }

@@ -3,13 +3,34 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { rejectText, type Listing } from "@/core/listing";
+import { CURRENCIES, rejectText, type Currency, type Listing } from "@/core/listing";
 import { createInvite } from "@/core/invites";
-import { canMoveDeal, CHECK_METHODS, DEAL_STAGES, dealRole, dealStatusMail, isCheckMethod, isDealStage, isOpenStage, stageOf, type DealStage } from "@/core/deal";
+import {
+  canMoveDeal,
+  CHECK_METHODS,
+  DEAL_DOC_KINDS,
+  DEAL_STAGES,
+  dealRole,
+  dealStatusMail,
+  isCheckMethod,
+  isDealDocKind,
+  isDealStage,
+  isOpenStage,
+  isSettlementMethod,
+  stageOf,
+  type DealDocument,
+  type DealStage,
+  type DealTerms,
+  type ExpertiseRecord,
+} from "@/core/deal";
+import { cleanName, ownKeys } from "@/core/upload";
+import { displayName } from "@/core/expert";
+import { curatorSignatureText } from "@/core/curator";
 import type { Inquiry } from "@/server/store-types";
 import { currentCouncil, revokeSessions } from "@/server/auth";
 import { logEvent } from "@/server/events";
 import { sendMail } from "@/server/mail";
+import { notifyCurators } from "@/server/telegram";
 import { store } from "@/server/store";
 import { baseUrl } from "@/server/base-url";
 
@@ -33,9 +54,7 @@ export async function approveMember(formData: FormData): Promise<void> {
     sendMail(
       m.email,
       "Участие в Certa подтверждено",
-      `Экспертный совет подтвердил ваше участие. Теперь вы можете размещать вещи, оставлять запросы и откликаться на лоты.
-
-Витрина клуба: ${base}/club`,
+      `Здравствуйте, ${m.pseudonym}.\n\nЭкспертный совет подтвердил ваше участие. Теперь вы можете размещать вещи, оставлять запросы и откликаться на лоты.\n\nВитрина клуба: ${base}/club\n\n${curatorSignatureText()}`,
     ),
   );
   revalidatePath("/council");
@@ -45,11 +64,17 @@ export async function issueInvite(_prev: InviteState, formData: FormData): Promi
   if (!(await currentCouncil())) return { error: "Нет прав" };
   const name = String(formData.get("name") ?? "").trim();
   const days = Number(formData.get("days") ?? 14);
+  const referrerId = String(formData.get("referrerId") ?? "").trim();
   if (name.length < 2) return { error: "Укажите имя приглашённого" };
   if (!Number.isInteger(days) || days < 1 || days > 60) return { error: "Срок от 1 до 60 дней" };
-  const { code, invite } = createInvite(name, new Date(), days);
+  const refMember = referrerId ? await store.getMember(referrerId) : undefined;
+  const referrer = refMember && refMember.status === "active" ? { id: refMember.id, name: `${refMember.pseudonym} (${refMember.fullName})` } : undefined;
+  const { code, invite } = createInvite(name, new Date(), days, referrer);
   await store.addInvite(invite);
-  await logEvent("invite_created", `Создано приглашение «${invite.inviteeName}» на ${days} дн.`);
+  await logEvent(
+    "invite_created",
+    `Создано приглашение «${invite.inviteeName}» на ${days} дн.${refMember ? ` (рекомендовал ${refMember.pseudonym})` : ""}`,
+  );
   const base = baseUrl();
   revalidatePath("/council");
   // Код показывается один раз: в хранилище остаётся только хеш.
@@ -141,9 +166,18 @@ export async function setBlockedAction(formData: FormData): Promise<void> {
   if (id === me.id) return;
   const m = await store.getMember(id);
   if (!m || Boolean(m.blockedAt) === block) return;
+  if (block && m.role === "council") {
+    const others = (await store.listMembers()).filter((x) => x.id !== id && x.role === "council" && x.status === "active" && !x.blockedAt);
+    if (others.length === 0) return;
+  }
   if (block) {
     await store.updateMember(id, { blockedAt: new Date().toISOString() });
     await revokeSessions(m);
+    const withdrawn = await store.withdrawMemberListings(id, new Date());
+    if (withdrawn > 0) {
+      await logEvent("listing_withdrawn", `Сняты лоты заблокированного участника (${withdrawn}): ${m.pseudonym} (${me.pseudonym})`, id);
+      revalidatePath("/club");
+    }
   } else {
     await store.updateMember(id, { blockedAt: null });
   }
@@ -173,19 +207,32 @@ export async function updateDealAction(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "");
   const stage = String(formData.get("stage") ?? "");
   const note = String(formData.get("note") ?? "").trim().slice(0, 1000);
+  const expectedStageRaw = formData.get("expectedStage");
+  const expectedRevRaw = formData.get("rev");
+  const expectedRev = expectedRevRaw !== null && Number.isInteger(Number(expectedRevRaw)) ? Number(expectedRevRaw) : undefined;
   if (!isDealStage(stage)) return;
   const i = await store.getInquiry(id);
   if (!i) return;
   const from = stageOf(i);
+  if (typeof expectedStageRaw === "string" && expectedStageRaw !== from) return;
   if (!canMoveDeal(from, stage)) return;
+  // Пока открыт спор, сделка заморожена: нельзя двигать этап (кроме отмены или сохранения заметки).
+  if (i.dispute?.status === "open" && stage !== from && stage !== "cancelled") return;
   const changed = from !== stage;
   const now = new Date().toISOString();
-  await store.updateInquiry(id, {
-    stage,
-    note,
-    status: stage === "new" ? "new" : "handled",
-    ...(changed ? { stageAt: now } : {}),
-  });
+  const ok = await store.updateInquiryIf(
+    id,
+    from,
+    {
+      stage,
+      note,
+      status: stage === "new" ? "new" : "handled",
+      rev: (i.rev ?? 0) + 1,
+      ...(changed ? { stageAt: now } : {}),
+    },
+    expectedRev,
+  );
+  if (!ok) return;
   if (changed) {
     await logEvent("deal_stage", `Сделка «${i.listingTitle}» (${i.fromPseudonym} → ${i.authorPseudonym}): ${DEAL_STAGES[stage]}, ${me.pseudonym}`, me.id);
     if (stage !== "new") mailParties(i, stage);
@@ -197,7 +244,13 @@ export async function updateDealAction(formData: FormData): Promise<void> {
     }
     const others = (await store.listInquiries()).filter((x) => x.listingId === i.listingId && x.id !== i.id && isOpenStage(stageOf(x)));
     for (const o of others) {
-      await store.updateInquiry(o.id, { stage: "cancelled", status: "handled", stageAt: now });
+      const closedOther = await store.updateInquiryIf(
+        o.id,
+        stageOf(o),
+        { stage: "cancelled", status: "handled", stageAt: now, rev: (o.rev ?? 0) + 1 },
+        o.rev ?? 0,
+      );
+      if (!closedOther) continue;
       await logEvent("deal_stage", `Сделка «${o.listingTitle}» (${o.fromPseudonym} → ${o.authorPseudonym}): остановлена, лот продан по другому отклику`, me.id);
       mailParties(o, "cancelled");
     }
@@ -205,6 +258,8 @@ export async function updateDealAction(formData: FormData): Promise<void> {
     revalidatePath(`/club/item/${i.listingId}`);
   }
   revalidatePath("/council");
+  revalidatePath("/club/deals");
+  revalidatePath(`/club/deals/${id}`);
 }
 
 // Тестовые лоты для демонстрации витрины. Автор условный, псевдоним «Демо».
@@ -320,7 +375,19 @@ export async function approveListingAction(formData: FormData): Promise<void> {
   const ok = await store.updateListingIf(l.id, ["pending"], { status: "active", reviewedAt: new Date().toISOString(), reviewedBy: me.id, rejectReason: null }, formRev(formData));
   if (!ok) return;
   await logEvent("listing_approved", `Лот опубликован: «${l.title}» (${l.authorPseudonym}), решил ${me.pseudonym}`, me.id);
-  await mailAuthor(l, "Лот опубликован", `Экспертный совет проверил лот «${l.title}» и опубликовал его на витрине Certa.`);
+  if (l.quiet) {
+    await mailAuthor(
+      l,
+      "Тихий лот принят",
+      `Здравствуйте, ${l.authorPseudonym}.\n\nЭкспертный совет принял тихий лот «${l.title}» в закрытый каталог куратора. На общей витрине он не показывается.\n\n${curatorSignatureText()}`,
+    );
+  } else {
+    await mailAuthor(
+      l,
+      "Лот опубликован",
+      `Здравствуйте, ${l.authorPseudonym}.\n\nЭкспертный совет проверил лот «${l.title}» и опубликовал его на витрине Certa.\n\n${curatorSignatureText()}`,
+    );
+  }
   revalidatePath("/council");
   revalidatePath("/club");
 }
@@ -334,6 +401,188 @@ export async function rejectListingAction(formData: FormData): Promise<void> {
   const ok = await store.updateListingIf(l.id, ["pending"], { status: "rejected", rejectReason: reason, reviewedAt: new Date().toISOString(), reviewedBy: me.id }, formRev(formData));
   if (!ok) return;
   await logEvent("listing_rejected", `Лот отклонён: «${l.title}» (${l.authorPseudonym}), решил ${me.pseudonym}: ${reason}`, me.id);
-  await mailAuthor(l, "Лот нужно доработать", `Экспертный совет вернул лот «${l.title}» на доработку.\n\nПричина: ${reason}\n\nИсправьте лот и отправьте его снова: кнопка «Исправить» на странице лота.`);
+  await mailAuthor(
+    l,
+    "Лот нужно доработать",
+    `Здравствуйте, ${l.authorPseudonym}.\n\nЭкспертный совет вернул лот «${l.title}» на доработку.\n\nПричина: ${reason}\n\nИсправьте лот и отправьте его снова: кнопка «Исправить» на странице лота.\n\n${curatorSignatureText()}`,
+  );
   revalidatePath("/council");
+}
+
+// Назначение профильного эксперта на открытую сделку; стороны сделки не могут быть её экспертом.
+export async function assignExpertAction(formData: FormData): Promise<void> {
+  const me = await currentCouncil();
+  if (!me) return;
+  const inquiryId = String(formData.get("inquiryId") ?? "");
+  const expertMemberId = String(formData.get("expertMemberId") ?? "");
+  const i = await store.getInquiry(inquiryId);
+  if (!i || !isOpenStage(stageOf(i))) return;
+  const ex = await store.getMember(expertMemberId);
+  if (!ex || ex.status !== "active" || ex.blockedAt) return;
+  if (ex.role !== "expert" && ex.role !== "council") return;
+  if (ex.id === i.authorId || ex.id === i.fromId) return;
+  // Конфликт интересов: эксперт не может оценивать сделки тех, кого сам рекомендовал.
+  const [author, from] = await Promise.all([store.getMember(i.authorId), store.getMember(i.fromId)]);
+  if (author?.invitedByMemberId === ex.id || from?.invitedByMemberId === ex.id) return;
+
+  const profile = (await store.listExperts()).find((p) => p.memberId === ex.id);
+  const expertName = profile ? displayName(profile) : ex.pseudonym;
+  const now = new Date().toISOString();
+  const expertise: ExpertiseRecord = {
+    expertMemberId: ex.id,
+    expertName,
+    status: "assigned",
+    assignedAt: now,
+    assignedBy: me.id,
+  };
+  const ok = await store.updateInquiryIf(
+    i.id,
+    stageOf(i),
+    { expertise, rev: (i.rev ?? 0) + 1 },
+    i.rev ?? 0,
+  );
+  if (!ok) return;
+
+  await logEvent("expertise_assigned", `Назначен эксперт ${expertName} на «${i.listingTitle}» (${me.pseudonym})`, me.id);
+  const base = baseUrl();
+  after(async () => {
+    await sendMail(
+      ex.email,
+      `Заявка на экспертизу: «${i.listingTitle}»`,
+      `Здравствуйте.\n\nКуратор клуба назначил вас экспертом по лоту «${i.listingTitle}».\n\nПримите или отклоните заявку в кабинете эксперта: ${base}/expert\n\n${curatorSignatureText()}`,
+    );
+    await notifyCurators(`Назначен эксперт ${expertName} по сделке «${i.listingTitle}».\nКабинет совета: ${base}/council`);
+  });
+  revalidatePath("/council");
+  revalidatePath("/expert");
+  revalidatePath("/club/deals");
+}
+
+// Фиксация условий сделки куратором: цена, оплата экспертизы до осмотра, способ расчёта.
+// При обновлении условий подтверждения сторон сбрасываются.
+export async function updateDealTermsAction(formData: FormData): Promise<void> {
+  const me = await currentCouncil();
+  if (!me) return;
+  const inquiryId = String(formData.get("inquiryId") ?? "");
+  const i = await store.getInquiry(inquiryId);
+  if (!i || !isOpenStage(stageOf(i))) return;
+
+  const rawAmount = String(formData.get("agreedAmount") ?? "").trim().replace(/[\s,]/g, "");
+  if (rawAmount !== "" && !/^\d{1,12}$/.test(rawAmount)) return;
+  const agreedAmount = rawAmount === "" ? undefined : Number(rawAmount);
+  const rawCur = String(formData.get("agreedCurrency") ?? "RUB");
+  const agreedCurrency: Currency = rawCur in CURRENCIES ? (rawCur as Currency) : "RUB";
+  const expertiseCostNote = String(formData.get("expertiseCostNote") ?? "").trim().slice(0, 500) || undefined;
+  const rawMethod = String(formData.get("settlementMethod") ?? "");
+  const settlementMethod = isSettlementMethod(rawMethod) ? rawMethod : undefined;
+  const settlementNote = String(formData.get("settlementNote") ?? "").trim().slice(0, 300) || undefined;
+
+  const terms: DealTerms = {
+    agreedAmount,
+    agreedCurrency: agreedAmount !== undefined ? agreedCurrency : undefined,
+    expertiseCostNote,
+    settlementMethod,
+    settlementNote,
+  };
+  const ok = await store.updateInquiryIf(
+    i.id,
+    stageOf(i),
+    { terms, rev: (i.rev ?? 0) + 1 },
+    i.rev ?? 0,
+  );
+  if (!ok) return;
+
+  await logEvent("deal_terms", `Обновлены условия сделки «${i.listingTitle}» (${me.pseudonym})`, me.id);
+  revalidatePath("/council");
+  revalidatePath("/club/deals");
+  revalidatePath(`/club/deals/${i.id}`);
+}
+
+export async function addDealDocAction(formData: FormData): Promise<void> {
+  const me = await currentCouncil();
+  if (!me) return;
+  const inquiryId = String(formData.get("inquiryId") ?? "");
+  const kind = String(formData.get("kind") ?? "");
+  if (!isDealDocKind(kind)) return;
+  const docRaw = String(formData.get("doc") ?? "");
+  const [rawKey, ...rest] = docRaw.split("|");
+  const key = ownKeys([rawKey], me.id, "doc")[0];
+  if (!key) return;
+  const name = cleanName(rest.join("|"));
+
+  const i = await store.getInquiry(inquiryId);
+  if (!i) return;
+  const doc: DealDocument = {
+    id: randomUUID(),
+    kind,
+    key,
+    name,
+    addedAt: new Date().toISOString(),
+    addedBy: me.id,
+  };
+  const docs = [...(i.docs ?? []), doc];
+  const ok = await store.updateInquiryIf(
+    i.id,
+    stageOf(i),
+    { docs, rev: (i.rev ?? 0) + 1 },
+    i.rev ?? 0,
+  );
+  if (!ok) return;
+
+  await logEvent("deal_doc_added", `Документ «${DEAL_DOC_KINDS[kind]}» к сделке «${i.listingTitle}» (${me.pseudonym})`, me.id);
+  const base = baseUrl();
+  after(async () => {
+    for (const pid of [i.fromId, i.authorId]) {
+      const party = await store.getMember(pid);
+      if (!party) continue;
+      await sendMail(
+        party.email,
+        `Новый документ по сделке «${i.listingTitle}»`,
+        `Здравствуйте, ${party.pseudonym}.\n\nКуратор добавил документ «${DEAL_DOC_KINDS[kind]}» (${name}) в карточку сделки «${i.listingTitle}».\n\nОткрыть сделку: ${base}/club/deals/${i.id}\n\n${curatorSignatureText()}`,
+      );
+    }
+  });
+  revalidatePath("/council");
+  revalidatePath("/club/deals");
+  revalidatePath(`/club/deals/${i.id}`);
+}
+
+export async function resolveDisputeAction(formData: FormData): Promise<void> {
+  const me = await currentCouncil();
+  if (!me) return;
+  const inquiryId = String(formData.get("inquiryId") ?? "");
+  const resolution = String(formData.get("resolution") ?? "").trim().slice(0, 1000);
+  if (resolution.length < 5) return;
+  const i = await store.getInquiry(inquiryId);
+  if (!i || i.dispute?.status !== "open") return;
+
+  const now = new Date().toISOString();
+  const ok = await store.updateInquiryIf(
+    i.id,
+    stageOf(i),
+    {
+      dispute: { ...i.dispute, status: "resolved", resolvedAt: now, resolvedBy: me.id, resolution },
+      rev: (i.rev ?? 0) + 1,
+    },
+    i.rev ?? 0,
+  );
+  if (!ok) return;
+
+  await logEvent("deal_dispute_resolved", `Спор по сделке «${i.listingTitle}» закрыт советом (${me.pseudonym}): ${resolution}`, me.id);
+  const base = baseUrl();
+  after(async () => {
+    for (const pid of [i.fromId, i.authorId]) {
+      const party = await store.getMember(pid);
+      if (!party) continue;
+      await sendMail(
+        party.email,
+        `Решение совета по сделке «${i.listingTitle}»`,
+        `Здравствуйте, ${party.pseudonym}.\n\nЭкспертный совет рассмотрел обращение по сделке «${i.listingTitle}».\n\nРешение: ${resolution}\n\nКарточка сделки: ${base}/club/deals/${i.id}\n\n${curatorSignatureText()}`,
+      );
+    }
+    await notifyCurators(`Спор по сделке «${i.listingTitle}» закрыт (${me.pseudonym}).`);
+  });
+  revalidatePath("/council");
+  revalidatePath("/club/deals");
+  revalidatePath(`/club/deals/${i.id}`);
 }

@@ -8,6 +8,7 @@ import { currentMember } from "@/server/auth";
 import { store } from "@/server/store";
 import { ClubHeader } from "../club-header";
 import { VerifyForm } from "../../verify/verify-form";
+import { CuratorContact } from "../../curator-contact";
 import s from "../../invite/invite.module.css";
 import c from "../club.module.css";
 import { BackLink } from "@/app/back-link";
@@ -63,17 +64,19 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           <>
             <h1 className={s.title}>Верификация на рассмотрении</h1>
             <p className={s.lead}>
-              Экспертный совет рассматривает заявку. Когда участие будет подтверждено, вы сможете {goal}. Витрина
-              открыта и сейчас.
+              Экспертный совет рассматривает заявку (обычно 1–2 рабочих дня). Когда участие будет подтверждено, вы сможете {goal}. Сейчас открыт предпросмотр каталога.
             </p>
             {v && (
               <dl className={c.dl}>
                 <dt>Способ</dt>
-                <dd>{v.method === "self" ? "Лично, через провайдера" : `Через агента: ${AGENT_TYPES[v.agentType as keyof typeof AGENT_TYPES] ?? v.agentType}, ${v.agentName}`}</dd>
+                <dd>{v.method === "self" ? "Лично, с куратором клуба" : `Через агента: ${AGENT_TYPES[v.agentType as keyof typeof AGENT_TYPES] ?? v.agentType}, ${v.agentName}`}</dd>
                 <dt>Отправлено</dt>
                 <dd>{fmt(v.submittedAt)}</dd>
               </dl>
             )}
+            <p className={s.hint} style={{ marginBottom: 18 }}>
+              <CuratorContact />
+            </p>
             <Link href={next} className={s.backBtn}>
               Вернуться
             </Link>
@@ -83,11 +86,12 @@ async function Content({ searchParams }: { searchParams: Promise<Record<string, 
           <>
             <h1 className={s.title}>Верификация</h1>
             <p className={s.lead}>
-              Чтобы {goal}, подтвердите участие. Клуб работает по стандартам частного банковского обслуживания:
-              подтверждаются личность и финансовая состоятельность, состав активов раскрывать не нужно. Это делается
-              один раз.
+              Чтобы {goal}, подтвердите личность. Мы не спрашиваем о составе активов и доходах; проверка проходит один раз через личную встречу/видеозвонок с куратором или через вашего агента.
             </p>
             <VerifyForm next={next} />
+            <p className={s.hint} style={{ marginTop: 18 }}>
+              <CuratorContact />
+            </p>
           </>
         )}
       </div>

@@ -1,18 +1,26 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { CATEGORIES, CURRENCIES, formatAmount, matchQuietToRequests } from "@/core/listing";
+import { fileUrl } from "@/core/upload";
 import type { Invite } from "@/core/invites";
 import { AGENT_TYPES } from "@/core/verification";
-import { allowedStages, CHECK_METHODS, DEAL_STAGES, isOpenStage, stageOf } from "@/core/deal";
+import { allowedStages, CHECK_METHODS, DEAL_STAGES, EXPERTISE_STATUSES, EXPERTISE_VERDICTS, isOpenStage, SETTLEMENT_METHODS, stageOf } from "@/core/deal";
 import { councilRedirect, currentCouncil } from "@/server/auth";
 import { store, type Member } from "@/server/store";
 import Link from "next/link";
+import { withdrawListing } from "../club/actions";
+import { ConfirmForm } from "../confirm-submit";
+import { DealDocsForm } from "./deal-docs-form";
 import {
   approveMember,
+  assignExpertAction,
   createDemoListingsAction,
   deleteUnfinishedAction,
+  resolveDisputeAction,
   setBlockedAction,
   updateDealAction,
+  updateDealTermsAction,
   resetKeysAction,
   revokeInviteAction,
   withdrawDemoListingsAction,
@@ -55,7 +63,7 @@ const fmtTime = (iso?: string) =>
 function verificationText(m: Member): string {
   const v = m.verification;
   if (!v) return "не отправлена";
-  if (v.method === "self") return "лично, через провайдера";
+  if (v.method === "self") return "лично, с куратором";
   return `через агента: ${AGENT_TYPES[v.agentType as keyof typeof AGENT_TYPES] ?? v.agentType}, ${v.agentName}, ${v.agentContact}`;
 }
 
@@ -84,19 +92,29 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
   const me = await currentCouncil();
   if (!me) redirect(await councilRedirect());
 
-  const [members, invites, events, keys] = await Promise.all([
+  const [members, invites, events, keys, keyCount] = await Promise.all([
     store.listMembers(),
     store.listInvites(),
     store.listEvents(200),
     store.listCredentials(me.id),
+    store.countCredentialsByMember(),
   ]);
   const inquiries = await store.listInquiries();
-  // Число ключей входа у каждого: для кнопки сброса при потере устройств.
-  const keyCount = new Map(await Promise.all(members.map(async (x) => [x.id, (await store.listCredentials(x.id)).length] as const)));
   const listings = await store.listListings();
   const demoActive = listings.filter((l) => l.demo && l.status === "active").length;
   const toReview = listings.filter((l) => l.status === "pending").reverse();
+  const activeQuiet = listings.filter((l) => l.status === "active" && l.quiet);
+  const activeRequests = listings.filter((l) => l.kind === "request" && l.status === "active");
   const openInquiries = inquiries.filter((i) => isOpenStage(stageOf(i)));
+  const closedDealsByMember = new Set<string>();
+  for (const x of inquiries) {
+    if (stageOf(x) === "closed") {
+      closedDealsByMember.add(x.authorId);
+      closedDealsByMember.add(x.fromId);
+    }
+  }
+  const openByListing = new Map<string, number>();
+  for (const x of openInquiries) openByListing.set(x.listingId, (openByListing.get(x.listingId) ?? 0) + 1);
   const byId = new Map(members.map((m) => [m.id, m]));
   const pending = members.filter((m) => m.status === "kyc_submitted");
   const waitingKyc = members.filter((m) => m.status === "awaiting_kyc");
@@ -194,7 +212,10 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                   </p>
                   <p className={s.hint}>
                     {fmtTime(i.createdAt)} · {i.listingKind === "offer" ? "запрос по лоту" : "«есть у меня»"} · {DEAL_STAGES[stage]}
-                    {i.stageAt ? ` с ${fmtTime(i.stageAt)}` : ""}
+                    {i.stageAt ? ` с ${fmtTime(i.stageAt)}` : ""} ·{" "}
+                    <Link href={`/club/deals/${i.id}`} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                      Карточка сделки →
+                    </Link>
                   </p>
                   <dl className={c.dl}>
                     <Party label={i.listingKind === "offer" ? "Покупатель" : "Продавец"} pseudonym={i.fromPseudonym} m={byId.get(i.fromId)} />
@@ -207,8 +228,10 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                     )}
                   </dl>
                   {/* Ключ по сохранённым значениям: после действия React сбрасывает форму, новая форма берёт свежие значения. */}
-                  <form key={`${stage}|${i.note ?? ""}`} action={updateDealAction} className={c.approve}>
+                  <form key={`${stage}|${i.rev ?? 0}|${i.note ?? ""}`} action={updateDealAction} className={c.approve}>
                     <input type="hidden" name="id" value={i.id} />
+                    <input type="hidden" name="expectedStage" value={stage} />
+                    <input type="hidden" name="rev" value={i.rev ?? 0} />
                     <select name="stage" className={s.select} defaultValue={stage} aria-label="Этап сделки">
                       {/* Только допустимые переходы: соседние этапы и отмена. */}
                       {allowedStages(stage).map((k) => (
@@ -222,6 +245,202 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                       Сохранить
                     </button>
                   </form>
+
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+                    {i.expertise ? (
+                      <div style={{ display: "grid", gap: 4, marginBottom: 10 }}>
+                        <p className={s.hint}>
+                          Экспертиза: {i.expertise.expertName} · {EXPERTISE_STATUSES[i.expertise.status]}
+                        </p>
+                        {i.expertise.declineReason && (
+                          <p className={s.hint}>Причина отклонения: {i.expertise.declineReason}</p>
+                        )}
+                        {i.expertise.intakeNote && (
+                          <p className={s.hint}>Приём вещи: {i.expertise.intakeNote}</p>
+                        )}
+                        {i.expertise.verdict && (
+                          <p style={{ fontSize: 13 }}>
+                            Вердикт: {EXPERTISE_VERDICTS[i.expertise.verdict]}
+                            {i.expertise.summary ? ` — ${i.expertise.summary}` : ""}
+                          </p>
+                        )}
+                        {i.expertise.reportDoc && (
+                          <p className={s.hint}>
+                            <a href={fileUrl(i.expertise.reportDoc.key)} style={{ textDecoration: "underline" }}>
+                              Скачать заключение: {i.expertise.reportDoc.name}
+                            </a>
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className={s.hint} style={{ marginBottom: 8 }}>
+                        Эксперт ещё не назначен.
+                      </p>
+                    )}
+                    <form action={assignExpertAction} className={c.approve}>
+                      <input type="hidden" name="inquiryId" value={i.id} />
+                      <select
+                        name="expertMemberId"
+                        className={s.select}
+                        defaultValue={i.expertise?.expertMemberId ?? ""}
+                        required
+                        aria-label="Назначить эксперта"
+                      >
+                        <option value="" disabled>
+                          Выберите эксперта
+                        </option>
+                        {active
+                          .filter(
+                            (x) =>
+                              !x.blockedAt &&
+                              (x.role === "expert" || x.role === "council") &&
+                              x.id !== i.authorId &&
+                              x.id !== i.fromId &&
+                              byId.get(i.authorId)?.invitedByMemberId !== x.id &&
+                              byId.get(i.fromId)?.invitedByMemberId !== x.id,
+                          )
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.pseudonym} ({x.fullName}){x.role === "expert" ? " · эксперт" : " · совет"}
+                            </option>
+                          ))}
+                      </select>
+                      <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
+                        {i.expertise ? "Переназначить эксперта" : "Назначить эксперта"}
+                      </button>
+                    </form>
+                  </div>
+
+                  {i.dispute?.status === "open" && (
+                    <div style={{ marginTop: 14, padding: "12px 14px", border: "1px solid var(--danger)", display: "grid", gap: 8 }}>
+                      <p style={{ fontSize: 13, color: "var(--danger)" }}>
+                        Открыт спор / пауза по сделке: {i.dispute.reason}
+                      </p>
+                      <form action={resolveDisputeAction} className={c.approve}>
+                        <input type="hidden" name="inquiryId" value={i.id} />
+                        <input name="resolution" className={s.input} placeholder="Решение совета (минимум 5 символов)" maxLength={1000} required />
+                        <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
+                          Закрыть спор
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  <details style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+                    <summary className={s.hint} style={{ cursor: "pointer", color: "var(--ink)" }}>
+                      Условия и документы сделки
+                      {i.terms?.agreedAmount ? ` · ${formatAmount(i.terms.agreedAmount, i.terms.agreedCurrency ?? "RUB")}` : ""}
+                      {i.docs?.length ? ` · документов: ${i.docs.length}` : ""}
+                    </summary>
+                    <form key={`terms-${i.rev ?? 0}`} action={updateDealTermsAction} style={{ display: "grid", gap: 10, marginTop: 12 }}>
+                      <input type="hidden" name="inquiryId" value={i.id} />
+                      <div className={c.approve}>
+                        <input
+                          name="agreedAmount"
+                          className={s.input}
+                          defaultValue={i.terms?.agreedAmount ?? ""}
+                          placeholder="Согласованная цена (цифры)"
+                          inputMode="numeric"
+                        />
+                        <select name="agreedCurrency" className={s.select} defaultValue={i.terms?.agreedCurrency ?? "RUB"} aria-label="Валюта">
+                          {Object.entries(CURRENCIES).map(([k, sym]) => (
+                            <option key={k} value={k}>
+                              {k} ({sym})
+                            </option>
+                          ))}
+                        </select>
+                        <select name="settlementMethod" className={s.select} defaultValue={i.terms?.settlementMethod ?? ""} aria-label="Способ расчёта">
+                          <option value="">Способ расчёта не выбран</option>
+                          {Object.entries(SETTLEMENT_METHODS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <input
+                        name="expertiseCostNote"
+                        className={s.input}
+                        defaultValue={i.terms?.expertiseCostNote ?? ""}
+                        placeholder="Оплата экспертизы до осмотра (кто платит и кто возмещает при провале)"
+                        maxLength={500}
+                      />
+                      <input
+                        name="settlementNote"
+                        className={s.input}
+                        defaultValue={i.terms?.settlementNote ?? ""}
+                        placeholder="Уточнение по банку / расчёту"
+                        maxLength={300}
+                      />
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center" }}>
+                        <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
+                          Сохранить условия
+                        </button>
+                        {i.terms && (
+                          <span className={s.hint}>
+                            Покупатель: {i.terms.buyerConfirmedTermsAt ? "подтвердил" : "ждём"} · Продавец:{" "}
+                            {i.terms.sellerConfirmedTermsAt ? "подтвердил" : "ждём"}
+                          </span>
+                        )}
+                      </div>
+                    </form>
+                    <DealDocsForm inquiryId={i.id} docs={i.docs} />
+                  </details>
+                </article>
+              );
+            })}
+          </section>
+
+          <section className={c.section}>
+            <h2 className={c.h2}>
+              Активные тихие лоты <span className={c.count}>{activeQuiet.length}</span>
+            </h2>
+            {activeQuiet.length === 0 && <p className={s.hint}>Активных тихих лотов сейчас нет.</p>}
+            {activeQuiet.map((l) => {
+              const author = byId.get(l.authorId);
+              const qDeals = openByListing.get(l.id) ?? 0;
+              const matches = matchQuietToRequests(l, activeRequests);
+              return (
+                <article key={l.id} className={c.card}>
+                  <div className={c.cardHead}>
+                    <div>
+                      <p className={c.name}>
+                        <Link href={`/club/item/${l.id}`}>«{l.title}»</Link>
+                      </p>
+                      <p className={s.hint}>
+                        {CATEGORIES[l.category]} · {l.onRequest ? "Цена по запросу" : formatAmount(l.amount, l.currency)} · {l.country}, {l.city} · откликов в работе: {qDeals}
+                      </p>
+                      <p className={s.hint}>
+                        Автор: {author ? `${l.authorPseudonym} (${author.fullName}, ${author.phone})` : l.authorPseudonym}
+                      </p>
+                      {matches.length > 0 && (
+                        <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)", display: "grid", gap: 4 }}>
+                          <p className={s.hint} style={{ color: "var(--accent)" }}>
+                            Подходящие запросы «Ищут в клубе»:
+                          </p>
+                          {matches.map((m) => {
+                            const reqAuthor = byId.get(m.request.authorId);
+                            return (
+                              <p key={m.request.id} className={s.hint}>
+                                <Link href={`/club/item/${m.request.id}`} style={{ textDecoration: "underline", color: "var(--ink)" }}>
+                                  «{m.request.title}»
+                                </Link>{" "}
+                                ({m.reasons.join(", ")})
+                                {reqAuthor ? ` · ${reqAuthor.fullName}, ${reqAuthor.phone}` : ""}
+                              </p>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <ConfirmForm
+                      action={withdrawListing}
+                      fields={[{ name: "id", value: l.id }]}
+                      label="Снять с каталога"
+                      confirmText="Снять тихий лот?"
+                      className={c.danger}
+                    />
+                  </div>
                 </article>
               );
             })}
@@ -233,7 +452,7 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
         <>
           <section className={c.section}>
             <h2 className={c.h2}>Пригласить</h2>
-            <InviteForm />
+            <InviteForm members={active.map(({ id, pseudonym, fullName, role }) => ({ id, pseudonym, fullName, role }))} />
           </section>
 
           <section className={c.section}>
@@ -245,7 +464,15 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                 {active.map((m) => (
                   <tr key={m.id}>
                     <td>{m.pseudonym}</td>
-                    <td>{m.fullName}</td>
+                    <td>
+                      {m.fullName}
+                      {m.invitedByName ? (
+                        <span className={s.hint} style={{ display: "block" }}>
+                          Рек.: {m.invitedByName}
+                          {closedDealsByMember.has(m.id) ? " · есть закрытая сделка" : ""}
+                        </span>
+                      ) : null}
+                    </td>
                     <td>
                       {/* key по роли: после сохранения список пересоздаётся с новым значением, иначе React 19 сбрасывает форму к старому. */}
                       <RoleSelect
@@ -258,21 +485,30 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                     <td>{m.blockedAt ? `заблокирован ${fmt(m.blockedAt)}` : `с ${fmt(m.activatedAt ?? m.createdAt)}`}</td>
                     <td>
                       {m.id !== me.id && (
-                        <form action={setBlockedAction} style={{ display: "inline" }}>
-                          <input type="hidden" name="id" value={m.id} />
-                          <input type="hidden" name="block" value={m.blockedAt ? "0" : "1"} />
-                          <button type="submit" className={c.danger}>
-                            {m.blockedAt ? "Разблокировать" : "Заблокировать"}
-                          </button>
-                        </form>
+                        <ConfirmForm
+                          action={setBlockedAction}
+                          fields={[
+                            { name: "id", value: m.id },
+                            { name: "block", value: m.blockedAt ? "0" : "1" },
+                          ]}
+                          label={m.blockedAt ? "Разблокировать" : "Заблокировать"}
+                          confirmText={m.blockedAt ? "Восстановить доступ?" : "Закрыть доступ и снять лоты?"}
+                          className={c.danger}
+                          inline
+                        />
                       )}
                       {m.id !== me.id && (keyCount.get(m.id) ?? 0) > 0 && (
-                        <form action={resetKeysAction} style={{ display: "inline", marginLeft: 12 }}>
-                          <input type="hidden" name="id" value={m.id} />
-                          <button type="submit" className={c.danger} title="Если участник потерял устройства: ключи удаляются, он входит по почте и создаёт новый">
-                            Сбросить ключи ({keyCount.get(m.id)})
-                          </button>
-                        </form>
+                        <span style={{ marginLeft: 12 }}>
+                          <ConfirmForm
+                            action={resetKeysAction}
+                            fields={[{ name: "id", value: m.id }]}
+                            label={`Сбросить ключи (${keyCount.get(m.id)})`}
+                            confirmText="Сбросить ключи входа?"
+                            className={c.danger}
+                            title="Если участник потерял устройства: ключи удаляются, он входит по почте и создаёт новый"
+                            inline
+                          />
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -291,17 +527,26 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                 {waitingKyc.map((m) => (
                   <tr key={m.id} className={c.muted}>
                     <td>{m.pseudonym}</td>
-                    <td>{m.fullName}</td>
+                    <td>
+                      {m.fullName}
+                      {m.invitedByName ? (
+                        <span className={s.hint} style={{ display: "block" }}>
+                          Рек.: {m.invitedByName}
+                          {closedDealsByMember.has(m.id) ? " · есть закрытая сделка" : ""}
+                        </span>
+                      ) : null}
+                    </td>
                     <td>
                       по приглашению «{m.invitedAs}» · {fmtTime(m.createdAt)}
                     </td>
                     <td>
-                      <form action={deleteUnfinishedAction}>
-                        <input type="hidden" name="id" value={m.id} />
-                        <button type="submit" className={c.danger}>
-                          Удалить регистрацию
-                        </button>
-                      </form>
+                      <ConfirmForm
+                        action={deleteUnfinishedAction}
+                        fields={[{ name: "id", value: m.id }]}
+                        label="Удалить регистрацию"
+                        confirmText="Удалить анкету?"
+                        className={c.danger}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -315,7 +560,14 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
               <tbody>
                 {[...invites].reverse().map((i) => (
                   <tr key={i.codeHash} className={i.usedAt || i.revokedAt ? c.muted : undefined}>
-                    <td>{i.inviteeName}</td>
+                    <td>
+                      {i.inviteeName}
+                      {i.invitedByName ? (
+                        <span className={s.hint} style={{ display: "block" }}>
+                          Рек.: {i.invitedByName}
+                        </span>
+                      ) : null}
+                    </td>
                     <td>{inviteStatus(i)}</td>
                     <td>
                       {i.usedAt
@@ -326,12 +578,13 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                     </td>
                     <td>
                       {inviteStatus(i) === "ждёт" && (
-                        <form action={revokeInviteAction}>
-                          <input type="hidden" name="codeHash" value={i.codeHash} />
-                          <button type="submit" className={c.danger}>
-                            Отозвать
-                          </button>
-                        </form>
+                        <ConfirmForm
+                          action={revokeInviteAction}
+                          fields={[{ name: "codeHash", value: i.codeHash }]}
+                          label="Отозвать"
+                          confirmText="Отозвать ссылку?"
+                          className={c.danger}
+                        />
                       )}
                     </td>
                   </tr>
@@ -363,7 +616,7 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
             <h2 className={c.h2}>
               Тестовые лоты <span className={c.count}>{demoActive}</span>
             </h2>
-            <p className={s.hint}>Шесть демонстрационных объявлений с отметкой «Тестовый», чтобы посмотреть витрину.</p>
+            <p className={s.hint}>Шесть демонстрационных лотов с отметкой «Тестовый», чтобы посмотреть витрину.</p>
             <div style={{ display: "flex", gap: 28, marginTop: 14 }}>
               <form action={createDemoListingsAction}>
                 <button type="submit" className={c.danger} style={{ color: "var(--accent)" }}>
@@ -371,11 +624,13 @@ async function CouncilContent({ searchParams }: { searchParams: Promise<Record<s
                 </button>
               </form>
               {demoActive > 0 && (
-                <form action={withdrawDemoListingsAction}>
-                  <button type="submit" className={c.danger}>
-                    Снять тестовые
-                  </button>
-                </form>
+                <ConfirmForm
+                  action={withdrawDemoListingsAction}
+                  fields={[]}
+                  label="Снять тестовые"
+                  confirmText="Снять все тестовые лоты?"
+                  className={c.danger}
+                />
               )}
             </div>
           </section>

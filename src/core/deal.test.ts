@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedStages, canMoveDeal, councilInquiryMail, dealRole, dealStatusMail, dealSteps, lotStatus, isCheckMethod, isDealStage, isOpenStage, stageOf } from "./deal";
+import { allowedStages, canMoveDeal, councilInquiryMail, dealRole, dealStatusMail, dealSteps, lotStatus, isCheckMethod, isDealDocKind, isDealStage, isExpertiseVerdict, isOpenStage, isSettlementMethod, stageOf } from "./deal";
 
 describe("этапы сделки", () => {
   it("принимает только известные этапы", () => {
@@ -110,5 +110,17 @@ describe("переходы сделки", () => {
     expect(allowedStages("closed")).toEqual(["closed"]);
     expect(allowedStages("cancelled")).toEqual(["cancelled"]);
     expect(canMoveDeal("cancelled", "new")).toBe(false);
+  });
+  it("вердикт экспертизы только из списка", () => {
+    expect(isExpertiseVerdict("authentic")).toBe(true);
+    expect(isExpertiseVerdict("issues")).toBe(true);
+    expect(isExpertiseVerdict("rejected")).toBe(true);
+    expect(isExpertiseVerdict("unknown")).toBe(false);
+  });
+  it("способы расчёта и типы документов сделки", () => {
+    expect(isSettlementMethod("accreditive")).toBe(true);
+    expect(isSettlementMethod("cash")).toBe(false);
+    expect(isDealDocKind("expertise_terms")).toBe(true);
+    expect(isDealDocKind("unknown")).toBe(false);
   });
 });

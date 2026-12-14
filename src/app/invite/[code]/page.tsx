@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { checkInvite, normalizeCode } from "@/core/invites";
+import { checkInvite, hashCode, normalizeCode } from "@/core/invites";
+import { clientIp, inviteGlobalLimiter, inviteLimiter } from "@/server/auth";
 import { logEvent } from "@/server/events";
 import { store } from "@/server/store";
 import { Onboarding } from "./onboarding";
@@ -29,8 +30,26 @@ export default function InvitePage({ params }: PageProps<"/invite/[code]">) {
 // Состояние приглашения читается из хранилища на каждый запрос, не кэшируется.
 async function InviteContent({ params }: { params: Promise<{ code: string }> }) {
   await connection();
+  const ip = await clientIp();
+  if (!(await inviteGlobalLimiter.hit("all")) || (ip && !(await inviteLimiter.hit(ip)))) {
+    return (
+      <main className={s.page}>
+        <div className={s.narrow}>
+          <p className={s.mark}>Certa</p>
+          <h1 className={s.title}>Слишком много попыток</h1>
+          <p className={s.lead}>Попробуйте открыть приглашение немного позже.</p>
+          <Link href="/" className={s.back}>
+            На главную
+          </Link>
+        </div>
+      </main>
+    );
+  }
   const { code } = await params;
-  const check = checkInvite(await store.listInvites(), decodeURIComponent(code), new Date());
+  const rawCode = decodeURIComponent(code);
+  const norm = normalizeCode(rawCode);
+  const inv = norm ? await store.getInvite(hashCode(norm)) : undefined;
+  const check = checkInvite(inv ? [inv] : [], rawCode, new Date());
 
   if (!check.ok) {
     return (

@@ -2,7 +2,15 @@
 import type { Invite } from "../core/invites";
 import type { LoginLink } from "../core/entry";
 import type { Listing } from "../core/listing";
-import type { CheckMethod, DealStage } from "../core/deal";
+import type {
+  CheckMethod,
+  DealDisclosure,
+  DealDispute,
+  DealDocument,
+  DealStage,
+  DealTerms,
+  ExpertiseRecord,
+} from "../core/deal";
 import type { Expert } from "../core/expert";
 
 export type Member = {
@@ -17,6 +25,8 @@ export type Member = {
   // Устаревшее: вход по паролю заменён на passkey; поле остаётся у ранних записей.
   passwordHash?: string;
   invitedAs: string;
+  invitedByMemberId?: string;
+  invitedByName?: string;
   // KYC проходит сразу после анкеты; доступ к клубу после подтверждения советом.
   status: "awaiting_kyc" | "kyc_submitted" | "active";
   verification?: Verification;
@@ -77,21 +87,65 @@ export type Inquiry = {
   stage?: DealStage;
   note?: string;
   stageAt?: string;
+  expertise?: ExpertiseRecord | null;
+  terms?: DealTerms;
+  docs?: DealDocument[];
+  disclosure?: DealDisclosure;
+  dispute?: DealDispute | null;
+  withdrawnBy?: string;
+  withdrawnAt?: string;
+  rev?: number;
+  createdAt: string;
+};
+
+export type WebAuthnChallenge = {
+  id: string;
+  purpose: "reg" | "auth";
+  memberId?: string;
+  challenge: string;
+  expiresAt: string;
+};
+
+export type TgThread = {
+  clientChatId: string;
+  topicId: number;
+  clientLabel: string;
   createdAt: string;
 };
 
 export type Store = {
   addListing(l: Listing): Promise<void>;
   getListing(id: string): Promise<Listing | undefined>;
+  findListingByPhotoUrl(url: string): Promise<Listing | undefined>;
   listListings(): Promise<Listing[]>;
   withdrawListing(id: string, now: Date): Promise<boolean>;
+  withdrawMemberListings(memberId: string, now: Date): Promise<number>;
   // Атомарное изменение лота, только если его статус сейчас один из from: два члена совета не решат один лот дважды.
   // rev: если задан, изменение проходит только при совпадении версии лота.
   updateListingIf(id: string, from: Listing["status"][], patch: Partial<Listing>, rev?: number): Promise<boolean>;
   addInquiry(i: Inquiry): Promise<void>;
   listInquiries(): Promise<Inquiry[]>;
   getInquiry(id: string): Promise<Inquiry | undefined>;
-  updateInquiry(id: string, patch: Partial<Pick<Inquiry, "status" | "stage" | "note" | "stageAt">>): Promise<boolean>;
+  updateInquiry(
+    id: string,
+    patch: Partial<
+      Pick<
+        Inquiry,
+        "status" | "stage" | "note" | "stageAt" | "expertise" | "terms" | "docs" | "disclosure" | "dispute" | "withdrawnBy" | "withdrawnAt" | "rev"
+      >
+    >,
+  ): Promise<boolean>;
+  updateInquiryIf(
+    id: string,
+    expectedStage: DealStage,
+    patch: Partial<
+      Pick<
+        Inquiry,
+        "status" | "stage" | "note" | "stageAt" | "expertise" | "terms" | "docs" | "disclosure" | "dispute" | "withdrawnBy" | "withdrawnAt" | "rev"
+      >
+    >,
+    rev?: number,
+  ): Promise<boolean>;
   addEvent(e: ClubEvent): Promise<void>;
   // Эксперты клуба: профили для вкладки «Эксперты», ведёт совет.
   listExperts(): Promise<Expert[]>;
@@ -109,11 +163,18 @@ export type Store = {
   addCredential(c: Credential): Promise<void>;
   getCredential(id: string): Promise<Credential | undefined>;
   listCredentials(memberId: string): Promise<Credential[]>;
+  countCredentialsByMember(): Promise<Map<string, number>>;
   updateCredentialCounter(id: string, counter: number): Promise<void>;
   // Удалить все ключи участника (сброс советом при потере устройств). Возвращает число удалённых.
   deleteCredentials(memberId: string): Promise<number>;
+  getInvite(codeHash: string): Promise<Invite | undefined>;
   listInvites(): Promise<Invite[]>;
   addInvite(invite: Invite): Promise<void>;
+  putChallenge(c: WebAuthnChallenge): Promise<void>;
+  consumeChallenge(id: string, purpose: WebAuthnChallenge["purpose"], now: Date): Promise<WebAuthnChallenge | undefined>;
+  getTgThreadByClient(clientChatId: string): Promise<TgThread | undefined>;
+  getTgThreadByTopic(topicId: number): Promise<TgThread | undefined>;
+  putTgThread(t: TgThread): Promise<void>;
   // Пустая ли база: нет ни приглашений, ни участников (режим первичной настройки).
   isEmpty(): Promise<boolean>;
   // Атомарно добавляет первое приглашение, только если база пуста.
@@ -124,8 +185,9 @@ export type Store = {
   getMember(id: string): Promise<Member | undefined>;
   findByEmail(email: string): Promise<Member | undefined>;
   listMembers(): Promise<Member[]>;
+  listCouncilMembers(): Promise<Member[]>;
   updateMember(id: string, patch: Partial<Omit<Member, "id">>): Promise<boolean>;
   submitVerification(id: string, v: Verification): Promise<boolean>;
   // Помечает приглашение использованным и создаёт участника одной операцией.
-  redeem(codeHash: string, member: Member, now: Date): Promise<"ok" | "unavailable" | "email_taken">;
+  redeem(codeHash: string, member: Member, now: Date): Promise<"ok" | "unavailable" | "email_taken" | "pseudonym_taken">;
 };

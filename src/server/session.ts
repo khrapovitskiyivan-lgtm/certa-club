@@ -1,7 +1,8 @@
 // Подписанные cookie-токены: id участника + срок, подпись HMAC. Без хранения сессий на сервере.
 // Два вида: полная сессия и короткий «полувход» между паролем и вторым фактором.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import { store, type WebAuthnChallenge } from "./store";
 
 const SESSION = { name: "certa_session", ttl: 60 * 60 * 24 * 30 };
 const PENDING = { name: "certa_pending", ttl: 60 * 10 };
@@ -43,14 +44,17 @@ async function readTokenFull(kind: typeof SESSION, purpose: string): Promise<{ i
   const raw = (await cookies()).get(kind.name)?.value;
   if (!raw) return null;
   const i = raw.lastIndexOf(".");
+  if (i <= 0) return null;
   const payload = raw.slice(0, i);
   const sig = Buffer.from(raw.slice(i + 1));
   const expected = Buffer.from(sign(payload));
   if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return null;
   const [p, id, exp, ver, amr] = payload.split(".");
-  if (p !== purpose || !id || Number(exp) < Date.now() / 1000) return null;
+  const expNum = Number(exp);
+  const verNum = ver === undefined ? 0 : Number(ver);
+  if (p !== purpose || !id || !Number.isFinite(expNum) || !Number.isFinite(verNum) || expNum < Date.now() / 1000) return null;
   // Ранние сессии без версии считаются версией 0.
-  return { id, ver: ver === undefined ? 0 : Number(ver), issuedAt: Number(exp) - kind.ttl, strong: amr === "k" };
+  return { id, ver: verNum, issuedAt: expNum - kind.ttl, strong: amr === "k" };
 }
 
 // ver: текущая sessionVersion участника (см. startMemberSession в auth.ts).
@@ -81,12 +85,19 @@ export async function clearPending(): Promise<void> {
   c.delete(LINKED.name);
 }
 
-// Челлендж WebAuthn между запросом параметров и ответом устройства: подписанная короткая cookie.
+// Челлендж WebAuthn: одноразовое хранение в базе, в cookie передаётся только подписанный идентификатор.
 const CHALLENGE = { name: "certa_wa", ttl: 60 * 5 };
-type ChallengeData = { purpose: "reg" | "auth"; memberId?: string; challenge: string };
+type ChallengeData = Omit<WebAuthnChallenge, "id" | "expiresAt">;
 
 export async function setChallenge(data: ChallengeData): Promise<void> {
-  const payload = Buffer.from(JSON.stringify({ ...data, exp: Math.floor(Date.now() / 1000) + CHALLENGE.ttl })).toString("base64url");
+  const id = randomUUID();
+  const exp = Math.floor(Date.now() / 1000) + CHALLENGE.ttl;
+  await store.putChallenge({
+    id,
+    ...data,
+    expiresAt: new Date(exp * 1000).toISOString(),
+  });
+  const payload = Buffer.from(JSON.stringify({ id, exp })).toString("base64url");
   (await cookies()).set(CHALLENGE.name, `${payload}.${sign(payload)}`, {
     httpOnly: true,
     sameSite: "strict",
@@ -96,18 +107,24 @@ export async function setChallenge(data: ChallengeData): Promise<void> {
   });
 }
 
-// Читает и сразу удаляет: челлендж одноразовый.
-export async function takeChallenge(purpose: ChallengeData["purpose"]): Promise<ChallengeData | null> {
+// Читает cookie, удаляет её и одноразово гасит челлендж в хранилище.
+export async function takeChallenge(purpose: ChallengeData["purpose"]): Promise<WebAuthnChallenge | null> {
   const c = await cookies();
   const raw = c.get(CHALLENGE.name)?.value;
   c.delete(CHALLENGE.name);
   if (!raw) return null;
   const i = raw.lastIndexOf(".");
+  if (i <= 0) return null;
   const payload = raw.slice(0, i);
   const sig = Buffer.from(raw.slice(i + 1));
   const expected = Buffer.from(sign(payload));
   if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return null;
-  const d = JSON.parse(Buffer.from(payload, "base64url").toString()) as ChallengeData & { exp: number };
-  if (d.purpose !== purpose || d.exp < Date.now() / 1000) return null;
-  return d;
+  let d: { id?: string; exp?: number };
+  try {
+    d = JSON.parse(Buffer.from(payload, "base64url").toString()) as { id?: string; exp?: number };
+  } catch {
+    return null;
+  }
+  if (!d?.id || typeof d.exp !== "number" || !Number.isFinite(d.exp) || d.exp < Date.now() / 1000) return null;
+  return (await store.consumeChallenge(d.id, purpose, new Date())) ?? null;
 }

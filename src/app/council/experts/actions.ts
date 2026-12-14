@@ -17,6 +17,12 @@ export async function saveExpertAction(_prev: ExpertFormState, formData: FormDat
   const raw = Object.fromEntries([...formData].map(([k, v]) => [k, String(v)]));
   const r = validateExpert(raw);
   if (!r.ok) return { errors: r.errors, values: raw };
+  if (r.data.memberId) {
+    const linked = await store.getMember(r.data.memberId);
+    if (!linked || linked.status !== "active" || linked.blockedAt) {
+      return { formError: "Выбранный участник не найден или неактивен", values: raw };
+    }
+  }
   const id = String(formData.get("id") ?? "");
   const prev = id ? await store.getExpert(id) : undefined;
   if (id && !prev) return { formError: "Профиль не найден, обновите страницу" };

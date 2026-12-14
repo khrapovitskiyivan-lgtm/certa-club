@@ -1,0 +1,17 @@
+{
+  "project": "Certa: рабочее веб-приложение",
+  "required": [
+    "package.json",
+    "src/core",
+    "docs/ui-ux.md"
+  ],
+  "commands": [
+    [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/core"
+    ]
+  ],
+  "env": {}
+}

@@ -21,6 +21,8 @@ export type NameMode = keyof typeof NAME_MODES;
 
 export type Expert = {
   id: string;
+  // Необязательная привязка к учётной записи участника с ролью expert для доступа в /expert.
+  memberId?: string;
   fullName: string;
   nameMode: NameMode;
   field: ExpertField;
@@ -38,6 +40,7 @@ export type Expert = {
 const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 
 export const expertSchema = z.object({
+  memberId: z.string().trim().max(64).optional().default(""),
   fullName: z.string().trim().min(2, "Укажите имя").max(120),
   nameMode: z.enum(keys(NAME_MODES)),
   field: z.enum(keys(EXPERT_FIELDS), { message: "Выберите направление" }),
@@ -71,6 +74,7 @@ export function validateExpert(raw: Record<string, unknown>):
   return {
     ok: true,
     data: {
+      memberId: d.memberId || undefined,
       fullName: d.fullName,
       nameMode: d.nameMode,
       field: d.field,

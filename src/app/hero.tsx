@@ -1,11 +1,13 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { browserSupportsWebAuthnAutofill, startAuthentication } from "@simplewebauthn/browser";
 import { passkeyAuthenticationOptions, passkeyAuthenticationVerify } from "./passkey-actions";
 import { enterCode, type CodeState } from "./actions";
+import { CuratorContact } from "./curator-contact";
 import s from "./hero.module.css";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -14,7 +16,7 @@ const SEEN_KEY = "certa.intro.seen";
 
 // Длительность интро в секундах. Само интро на CSS (hero.module.css): оно идёт и без скриптов,
 // иначе при медленной загрузке JS страница остаётся пустой.
-const INTRO = 4.8;
+const INTRO = 2.4;
 
 export function Hero() {
   const reduced = useReducedMotion();
@@ -70,8 +72,8 @@ export function Hero() {
               {ch}
             </span>
           ))}
-          <span className={s.tagline}>Редкие вещи. Проверенные люди.</span>
         </h1>
+        <p className={s.tagline}>Редкие вещи. Проверенные люди.</p>
 
         <div className={s.line} />
       </div>
@@ -81,15 +83,21 @@ export function Hero() {
           {open ? (
             <CodeForm key="form" onClose={() => setOpen(false)} />
           ) : (
-            <motion.button
+            <motion.div
               key="btn"
-              type="button"
-              className={s.inviteBtn}
-              onClick={() => setOpen(true)}
+              className={s.inviteRow}
               exit={{ opacity: 0, transition: { duration: 0.15 } }}
             >
-              Вход по приглашению
-            </motion.button>
+              <button type="button" className={s.inviteBtn} onClick={() => setOpen(true)}>
+                Вход по приглашению
+              </button>
+              <span className={s.inviteSep} aria-hidden>
+                ·
+              </span>
+              <Link href="/login" className={s.inviteBtn}>
+                Для участников
+              </Link>
+            </motion.div>
           )}
         </AnimatePresence>
       </div>
@@ -181,6 +189,14 @@ function CodeForm({ onClose }: { onClose: () => void }) {
       <p className={state.error ? s.error : s.notice} role="status" aria-live="polite">
         {state.error ?? state.notice ?? ""}
       </p>
+      {state.error && (
+        <p className={s.helpNote}>
+          <CuratorContact prefix="Помощь со входом: " />
+        </p>
+      )}
+      <button type="button" className={s.closeBtn} onClick={onClose}>
+        Закрыть
+      </button>
     </motion.form>
   );
 }

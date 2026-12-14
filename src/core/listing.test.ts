@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAmount, rejectText, validateOffer, validateRequest, visibleTo, type Listing } from "./listing";
+import { detectContacts, formatAmount, matchQuietToRequests, parseSpecs, rejectText, specRows, validateOffer, validateRequest, visibleTo, type Listing } from "./listing";
 
 const offer = {
   category: "watches",
@@ -94,5 +94,70 @@ describe("причина отказа", () => {
     expect(rejectText("other", "")).toBeNull();
     expect(rejectText("other", "Дубликат лота")).toBe("Дубликат лота");
     expect(rejectText("bogus", "x")).toBeNull();
+  });
+});
+
+describe("обнаружение контактов в тексте лота", () => {
+  it("находит телефон, почту, Telegram и ссылки", () => {
+    expect(detectContacts("Звоните +7 912 345-67-89")).toContain("телефон");
+    expect(detectContacts("Пишите на test@example.ru или @my_nick")).toEqual(["почта", "Telegram", "ссылка"]);
+    expect(detectContacts("Часы 2024 года, цена 12 500 000, выпуск 1910-1920")).toEqual([]);
+  });
+});
+
+describe("характеристики лота и подбор тихих лотов", () => {
+  it("разбирает и форматирует характеристики по категории", () => {
+    const specs = parseSpecs({ spec_reference: " 5711/1A ", spec_year: "2022", spec_kit: "  " });
+    expect(specs).toEqual({ reference: "5711/1A", year: "2022" });
+    expect(specRows("watches", specs)).toEqual([
+      { label: "Референс / модель", value: "5711/1A" },
+      { label: "Год / период", value: "2022" },
+    ]);
+  });
+
+  it("подбирает подходящие запросы под тихий лот", () => {
+    const quietLot: Listing = {
+      id: "q1",
+      kind: "offer",
+      authorId: "seller1",
+      authorPseudonym: "S1",
+      category: "watches",
+      title: "Patek Philippe Nautilus 5711",
+      description: "Сталь, полный комплект",
+      amount: 11_000_000,
+      currency: "RUB",
+      quiet: true,
+      specs: { reference: "5711/1A" },
+      country: "Россия",
+      city: "Екатеринбург",
+      status: "active",
+      createdAt: "",
+    };
+    const requests: Listing[] = [
+      {
+        ...quietLot,
+        id: "r-match",
+        kind: "request",
+        authorId: "buyer1",
+        authorPseudonym: "B1",
+        title: "Ищу Patek Philippe 5711",
+        amount: 12_000_000,
+        quiet: false,
+      },
+      {
+        ...quietLot,
+        id: "r-other-cat",
+        kind: "request",
+        authorId: "buyer2",
+        authorPseudonym: "B2",
+        category: "art",
+        title: "Картина",
+        quiet: false,
+      },
+    ];
+    const matches = matchQuietToRequests(quietLot, requests);
+    expect(matches).toHaveLength(1);
+    expect(matches[0].request.id).toBe("r-match");
+    expect(matches[0].reasons.length).toBeGreaterThan(1);
   });
 });

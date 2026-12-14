@@ -15,8 +15,6 @@ import { sendMail } from "@/server/mail";
 import { relyingParty } from "@/server/passkey";
 import {
   clearPending,
-  linkedMemberId,
-  registrationMemberId,
   setChallenge,
   takeChallenge,
 } from "@/server/session";
@@ -31,19 +29,13 @@ function home(m: Member): string {
 
 // Кто вправе добавить ключ:
 // - участник, вошедший не раньше 10 минут назад: украденная старая сессия не даёт привязать свой ключ;
-// - только что зарегистрированный или пришедший по ссылке из письма, но лишь пока ключей у него нет.
-// Иначе захват почты позволил бы привязать свой ключ к чужому аккаунту.
 // - член совета, у которого ключ уже есть, добавляет новый только из сессии, подтверждённой ключом:
 //   иначе укравший пароль привязал бы свой ключ и получил бы кабинет совета.
 async function enrollingMemberId(): Promise<string | null> {
   const fresh = await freshMember();
-  if (fresh) {
-    if (fresh.role === "council" && !(await strongSession()) && (await store.listCredentials(fresh.id)).length > 0) return null;
-    return fresh.id;
-  }
-  const id = (await registrationMemberId()) ?? (await linkedMemberId());
-  if (!id) return null;
-  return (await store.listCredentials(id)).length === 0 ? id : null;
+  if (!fresh) return null;
+  if (fresh.role === "council" && !(await strongSession()) && (await store.listCredentials(fresh.id)).length > 0) return null;
+  return fresh.id;
 }
 
 export async function passkeyRegistrationOptions(): Promise<PublicKeyCredentialCreationOptionsJSON | null> {
@@ -127,6 +119,7 @@ export async function passkeyAuthenticationVerify(response: AuthenticationRespon
   const cred = await store.getCredential(response.id);
   const m = cred ? await store.getMember(cred.memberId) : undefined;
   if (!cred || !m) return { ok: false, error: "Ключ не найден. Войдите через почту на главной" };
+  if (m.blockedAt) return { ok: false, error: "Доступ закрыт. Свяжитесь с куратором клуба" };
   const { rpID, origin } = relyingParty();
   try {
     const v = await verifyAuthenticationResponse({

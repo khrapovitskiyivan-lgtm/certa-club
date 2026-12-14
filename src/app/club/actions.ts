@@ -4,13 +4,14 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { validateOffer, validateRequest, visibleTo, type FieldErrors, type Listing } from "@/core/listing";
+import { detectContacts, matchQuietToRequests, parseSpecs, specsText, validateOffer, validateRequest, visibleTo, type FieldErrors, type Listing } from "@/core/listing";
 import { currentMember, inquiryLimiter, strongSession } from "@/server/auth";
 import { logEvent } from "@/server/events";
 import { sendMail } from "@/server/mail";
+import { notifyCurators } from "@/server/telegram";
 import { store, type Member } from "@/server/store";
 import { cleanName, fileUrl, ownKeys } from "@/core/upload";
-import { councilInquiryMail, dealRole, dealStatusMail } from "@/core/deal";
+import { councilInquiryMail, dealRole, dealStatusMail, isOpenStage, stageOf } from "@/core/deal";
 import { baseUrl } from "@/server/base-url";
 
 // Витрина доступна только подтверждённым участникам.
@@ -42,6 +43,7 @@ function parseForm(kind: Listing["kind"], formData: FormData, m: Member): { fiel
         onRequest: Boolean(d.priceOnRequest),
         currency: d.currency,
         quiet: Boolean(d.quiet),
+        specs: parseSpecs(values),
         country: d.country,
         city: d.city,
         photos: ownKeys(formData.getAll("photo"), m.id, "photo").map(fileUrl),
@@ -52,14 +54,14 @@ function parseForm(kind: Listing["kind"], formData: FormData, m: Member): { fiel
   const v = validateRequest(values);
   if (!v.ok) return { errors: v.errors, values };
   const d = v.data;
-  return { fields: { category: d.category, title: d.title, description: d.description, amount: d.budget, currency: d.currency, country: d.country, city: d.city } };
+  return { fields: { category: d.category, title: d.title, description: d.description, amount: d.budget, currency: d.currency, specs: parseSpecs(values), country: d.country, city: d.city } };
 }
 
 // Письмо совету о лоте на проверке. Почта не должна задерживать ответ участнику.
 function notifyCouncil(l: Listing, again: boolean) {
   after(async () => {
     const base = baseUrl();
-    const council = (await store.listMembers()).filter((x) => x.role === "council" && x.status === "active");
+    const council = await store.listCouncilMembers();
     for (const c of council) {
       await sendMail(
         c.email,
@@ -69,6 +71,15 @@ function notifyCouncil(l: Listing, again: boolean) {
 Открыть кабинет совета: ${base}/council`,
       );
     }
+    const label = l.quiet ? " (тихий лот)" : "";
+    const contactTag = detectContacts(`${l.title}\n${l.description}\n${specsText(l.specs)}`).length > 0 ? " [возможные контакты]" : "";
+    let matchHint = "";
+    if (l.quiet) {
+      const activeRequests = (await store.listListings()).filter((x) => x.kind === "request" && x.status === "active");
+      const matches = matchQuietToRequests(l, activeRequests);
+      if (matches.length > 0) matchHint = `\nСовпадений с запросами «Ищут в клубе»: ${matches.length}`;
+    }
+    await notifyCurators(`${again ? "Лот исправлен" : "Новый лот"} на проверке${label}${contactTag}: «${l.title}» (${l.authorPseudonym}).${matchHint}\nКабинет совета: ${base}/council`);
   });
 }
 
@@ -149,6 +160,9 @@ export async function inquire(_prev: InquiryState, formData: FormData): Promise<
   // Тот же доступ, что и на чтение: тихий лот недоступен тем, кто его не видит.
   if (!l || l.status !== "active" || !visibleTo(l, m.id, (m.role === "council" && (await strongSession())))) return { error: "Объявление снято" };
   if (l.authorId === m.id) return { error: "Это ваше объявление" };
+  if (l.demo) return { error: "Это демонстрационный лот. Отклик по нему отправить нельзя." };
+  const hasOpen = (await store.listInquiries()).some((x) => x.listingId === l.id && x.fromId === m.id && isOpenStage(stageOf(x)));
+  if (hasOpen) return { error: "Вы уже отправили отклик по этому лоту. Статус смотрите в разделе «Мои сделки»." };
   if (!(await inquiryLimiter.hit(m.id))) return { error: "Слишком много откликов. Попробуйте позже" };
   const message = String(formData.get("message") ?? "").trim().slice(0, 1000);
   await store.addInquiry({
@@ -173,7 +187,7 @@ export async function inquire(_prev: InquiryState, formData: FormData): Promise<
   after(async () => {
     const base = baseUrl();
     const authorMember = (await store.getMember(l.authorId)) ?? null;
-    const council = (await store.listMembers()).filter((x) => x.role === "council" && x.status === "active");
+    const council = await store.listCouncilMembers();
     const cm = councilInquiryMail(
       { kind: l.kind, title: l.title, message, from: m, author: authorMember, authorPseudonym: l.authorPseudonym },
       `${base}/council`,
@@ -189,6 +203,7 @@ export async function inquire(_prev: InquiryState, formData: FormData): Promise<
     }
     const mine = dealStatusMail({ role: dealRole(deal, m.id)!, pseudonym: m.pseudonym, title: l.title, stage: "new" }, url);
     await sendMail(m.email, "Отклик передан куратору", mine.text);
+    await notifyCurators(`Новый отклик: «${l.title}» (${m.pseudonym} → ${l.authorPseudonym}).\nКабинет совета: ${base}/council`);
   });
   revalidatePath("/council");
   return { done: true };

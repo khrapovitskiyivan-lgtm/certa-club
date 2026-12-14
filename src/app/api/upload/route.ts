@@ -1,12 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { checkFile, fileUrl, makeKey, sniffOk, type FileKind } from "@/core/upload";
 import { currentMember, uploadLimiter } from "@/server/auth";
+import { baseUrl } from "@/server/base-url";
 import sharp from "sharp";
 import { putFile } from "@/server/files";
 
 
 // Загрузка одного файла лота. Только подтверждённые участники: размещать лоты могут только они.
 export async function POST(req: Request) {
+  const origin = req.headers.get("origin");
+  if (origin) {
+    const allowedOrigins = new Set<string>([new URL(baseUrl()).origin]);
+    const host = req.headers.get("host");
+    if (host) {
+      const proto = req.headers.get("x-forwarded-proto") ?? (origin.startsWith("https://") ? "https" : "http");
+      allowedOrigins.add(`${proto}://${host}`);
+    }
+    if (!allowedOrigins.has(origin)) return Response.json({ error: "Запрещено" }, { status: 403 });
+  }
   const m = await currentMember();
   if (!m || m.status !== "active") return Response.json({ error: "Нет доступа" }, { status: 403 });
   if (!(await uploadLimiter.hit(m.id))) return Response.json({ error: "Слишком много файлов, попробуйте позже" }, { status: 429 });
@@ -21,12 +32,12 @@ export async function POST(req: Request) {
   const body = await file.arrayBuffer();
   if (!sniffOk(new Uint8Array(body.slice(0, 16)), check.ext)) return Response.json({ error: "Файл повреждён или не того формата" }, { status: 400 });
 
-  // Фото перекодируем на сервере: метаданные (геопозиция, устройство, дата съёмки) не сохраняются,
-  // даже если файл пришёл в обход сжатия в браузере. Поворот по EXIF применяется к пикселям.
+  // Все изображения перекодируем на сервере: метаданные (геопозиция, устройство, дата съёмки) не сохраняются,
+  // даже если файл пришёл в обход сжатия в браузере или загружен как фото-документ. Поворот по EXIF применяется к пикселям.
   let out: ArrayBuffer = body;
-  if (kind === "photo") {
+  if (kind === "photo" || file.type.startsWith("image/")) {
     try {
-      const buf = await sharp(Buffer.from(body)).rotate().toBuffer();
+      const buf = await sharp(Buffer.from(body), { limitInputPixels: 40_000_000 }).rotate().toBuffer();
       out = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
     } catch {
       return Response.json({ error: "Файл повреждён или не того формата" }, { status: 400 });

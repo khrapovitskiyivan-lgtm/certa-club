@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { currentMember } from "@/server/auth";
+import { currentMember, strongSession } from "@/server/auth";
 import { store } from "@/server/store";
 import { ClubHeader } from "../../../club-header";
 import { ListingForm } from "../../../new/listing-form";
@@ -28,6 +28,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   if (!me) redirect("/login");
   const l = await store.getListing((await params).id);
   if (!l || l.authorId !== me.id || l.status === "withdrawn" || me.status !== "active") notFound();
+  const isCouncil = me.role === "council" && (await strongSession());
 
   return (
     <>
@@ -37,7 +38,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
         <h1 className={s.title}>Исправить лот</h1>
         {l.rejectReason && <p className={s.formError}>Совет вернул лот: {l.rejectReason}</p>}
         <p className={s.lead}>
-          {me.role === "council" ? "Изменения сразу появятся на витрине." : "После сохранения лот снова уйдёт на проверку экспертного совета. Обычно решение в течение суток."}
+          {isCouncil ? "Изменения сразу появятся на витрине." : "После сохранения лот снова уйдёт на проверку экспертного совета. Обычно решение в течение суток."}
         </p>
         <ListingForm kind={l.kind} initial={l} />
       </div>

@@ -2,8 +2,9 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { CATEGORIES, formatAmount, visibleTo } from "@/core/listing";
+import { CATEGORIES, formatAmount, specRows, visibleTo } from "@/core/listing";
 import { displayName, expertsForCategory, yearsText } from "@/core/expert";
+import { isOpenStage, PARTY_STAGES, stageOf } from "@/core/deal";
 import { currentMember, strongSession } from "@/server/auth";
 import { store } from "@/server/store";
 import { withdrawListing } from "../../actions";
@@ -12,6 +13,8 @@ import { InquiryForm } from "./inquiry-form";
 import { Gallery } from "./gallery";
 import { fileUrl } from "@/core/upload";
 import { VerifyNotice } from "../../verify-notice";
+import { ConfirmForm } from "@/app/confirm-submit";
+import { CuratorContact } from "@/app/curator-contact";
 import s from "../../../invite/invite.module.css";
 import c from "../../club.module.css";
 import { BackLink } from "@/app/back-link";
@@ -39,6 +42,11 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
   const isCouncil = me.role === "council" && (await strongSession());
   if (!l || !visibleTo(l, me.id, isCouncil)) notFound();
   const mine = l.authorId === me.id;
+  const canSeeDetails = me.status === "active" || mine || isCouncil;
+  const existing =
+    me.status === "active" && !mine
+      ? (await store.listInquiries()).find((x) => x.listingId === l.id && x.fromId === me.id && isOpenStage(stageOf(x)))
+      : undefined;
   const experts = expertsForCategory(await store.listExperts(), l.category);
   const isOffer = l.kind === "offer";
 
@@ -64,28 +72,40 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
             {l.status === "rejected" ? "Исправить и отправить снова" : "Исправить"}
           </Link>
         )}
-        {l.description && <p className={c.itemText}>{l.description}</p>}
+        {canSeeDetails ? (
+          <>
+            {l.description && <p className={c.itemText}>{l.description}</p>}
 
-        <dl className={c.dl}>
-          <dt>{isOffer ? "Цена" : "Бюджет"}</dt>
-          <dd>
-            {isOffer
-              ? l.onRequest
-                ? "По запросу"
-                : formatAmount(l.amount, l.currency)
-              : l.amount
-                ? `до ${formatAmount(l.amount, l.currency)}`
-                : "Не указан"}
-          </dd>
-          <dt>{isOffer ? "Где находится" : "Где удобно получить"}</dt>
-          <dd>
-            {l.country}, {l.city}
-          </dd>
-          <dt>{isOffer ? "Продавец" : "Ищет"}</dt>
-          <dd>{l.authorPseudonym}</dd>
-          <dt>Размещено</dt>
-          <dd>{fmt(l.createdAt)}</dd>
-        </dl>
+            <dl className={c.dl}>
+              <dt>{isOffer ? "Цена" : "Бюджет"}</dt>
+              <dd>
+                {isOffer
+                  ? l.onRequest
+                    ? "По запросу"
+                    : formatAmount(l.amount, l.currency)
+                  : l.amount
+                    ? `до ${formatAmount(l.amount, l.currency)}`
+                    : "Не указан"}
+              </dd>
+              <dt>{isOffer ? "Где находится" : "Где удобно получить"}</dt>
+              <dd>
+                {l.country}, {l.city}
+              </dd>
+              <dt>{isOffer ? "Продавец" : "Ищет"}</dt>
+              <dd>{l.authorPseudonym}</dd>
+              <dt>Размещено</dt>
+              <dd>{fmt(l.createdAt)}</dd>
+              {specRows(l.category, l.specs).map((row) => (
+                <div key={row.label} style={{ display: "contents" }}>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <p className={c.teaserNote}>Цена, город, описание и детали вещи откроются после подтверждения участия.</p>
+        )}
 
         {/* Кто проверит вещь: эксперты клуба по направлению категории, без контактов. */}
         <section className={c.expertNote}>
@@ -124,15 +144,37 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
           </div>
         )}
 
-        {l.status === "active" && !mine && (me.status === "active" ? <InquiryForm id={l.id} kind={l.kind} /> : <VerifyNotice me={me} action="откликнуться" next={`/club/item/${l.id}`} />)}
+        {l.status === "active" && !mine && (
+          l.demo ? (
+            <p className={c.teaserNote}>Демонстрационный лот для примера оформления витрины. Отклик по нему отправить нельзя.</p>
+          ) : me.status !== "active" ? (
+            <VerifyNotice me={me} action="откликнуться" next={`/club/item/${l.id}`} />
+          ) : existing ? (
+            <div className={c.verifyBanner}>
+              <span className={c.verifyTitle}>Вы уже отправили отклик по этому лоту</span>
+              <p>Текущий этап: {PARTY_STAGES[stageOf(existing)].title}.</p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 18px", fontSize: 13 }}>
+                <Link href="/club/deals" style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                  Перейти к сделке →
+                </Link>
+                <span style={{ color: "var(--ink-2)" }}>
+                  <CuratorContact />
+                </span>
+              </div>
+            </div>
+          ) : (
+            <InquiryForm id={l.id} kind={l.kind} onRequest={l.onRequest} />
+          )
+        )}
 
         {l.status !== "withdrawn" && (mine || isCouncil) && (
-          <form action={withdrawListing}>
-            <input type="hidden" name="id" value={l.id} />
-            <button type="submit" className={s.backBtn}>
-              {mine ? (l.status === "active" ? "Снять с витрины" : "Отозвать лот") : "Снять (совет)"}
-            </button>
-          </form>
+          <ConfirmForm
+            action={withdrawListing}
+            fields={[{ name: "id", value: l.id }]}
+            label={mine ? (l.status === "active" ? "Снять с витрины" : "Отозвать лот") : "Снять (совет)"}
+            confirmText="Лот уйдёт с витрины."
+            className={s.backBtn}
+          />
         )}
       </article>
     </>

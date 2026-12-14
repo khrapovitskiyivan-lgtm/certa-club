@@ -3,7 +3,7 @@ import { fileStore } from "./store-file.ts";
 import { pgStore } from "./store-pg.ts";
 import type { Store } from "./store-types.ts";
 
-export type { ClubEvent, Credential, Inquiry, Member, Store, Verification } from "./store-types.ts";
+export type { ClubEvent, Credential, Inquiry, Member, Store, TgThread, Verification, WebAuthnChallenge } from "./store-types.ts";
 
 // В проде без базы не подменяем её файлом молча: на сервере файл пропал бы при перезапуске,
 // а пустое хранилище снова открыло бы первичную настройку. Ошибка возникает при первом обращении.

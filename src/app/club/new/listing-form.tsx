@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { CATEGORIES, CURRENCIES, type Listing } from "@/core/listing";
+import { CATEGORIES, CATEGORY_SPEC_KEYS, CURRENCIES, SPEC_LABELS, type Category, type Listing } from "@/core/listing";
 import { CITY_SUGGESTIONS } from "@/core/phone";
 import { createListing, editListing, type ListingFormState } from "../actions";
 import { LotFiles } from "./lot-files";
@@ -23,6 +23,7 @@ function fromListing(l: Listing): Record<string, string> {
     city: l.city,
     ...(l.onRequest ? { priceOnRequest: "on" } : {}),
     ...(l.quiet ? { quiet: "on" } : {}),
+    ...(l.specs ? Object.fromEntries(Object.entries(l.specs).filter(([, val]) => Boolean(val)).map(([k, val]) => [`spec_${k}`, val!])) : {}),
   };
 }
 
@@ -33,8 +34,10 @@ export function ListingForm({ kind, initial }: { kind: Listing["kind"]; initial?
   );
   const v = state.values ?? (initial ? fromListing(initial) : {});
   const e = state.errors ?? {};
+  const [category, setCategory] = useState<string>(v.category ?? "");
   const [onRequest, setOnRequest] = useState(v.priceOnRequest === "on");
   const isOffer = kind === "offer";
+  const specKeys = category in CATEGORIES ? CATEGORY_SPEC_KEYS[category as Category] : [];
 
   const err = (k: string) => e[k] && <p className={s.fieldError}>{e[k]}</p>;
 
@@ -45,7 +48,7 @@ export function ListingForm({ kind, initial }: { kind: Listing["kind"]; initial?
           <label htmlFor="category" className={s.label}>
             Категория
           </label>
-          <select id="category" name="category" className={s.select} defaultValue={v.category ?? ""}>
+          <select id="category" name="category" className={s.select} value={category} onChange={(ev) => setCategory(ev.target.value)}>
             <option value="" disabled>
               Выберите
             </option>
@@ -87,6 +90,26 @@ export function ListingForm({ kind, initial }: { kind: Listing["kind"]; initial?
           />
           {err("description")}
         </div>
+
+        {specKeys.length > 0 && (
+          <div key={category} style={{ display: "grid", gap: 16 }}>
+            <p className={s.hint}>Характеристики по категории (необязательно)</p>
+            {specKeys.map((k) => (
+              <div key={k} className={s.field}>
+                <label htmlFor={`spec_${k}`} className={s.label}>
+                  {SPEC_LABELS[k]}
+                </label>
+                <input
+                  id={`spec_${k}`}
+                  name={`spec_${k}`}
+                  maxLength={160}
+                  className={s.input}
+                  defaultValue={v[`spec_${k}`] ?? ""}
+                />
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className={c.row}>
           <div className={s.field}>

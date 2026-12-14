@@ -23,6 +23,12 @@ describe("профиль эксперта", () => {
   it("неизвестное направление отклоняется", () => {
     expect(validateExpert({ ...base, field: "toString" }).ok).toBe(false);
   });
+  it("привязка к участнику сохраняется или сбрасывается", () => {
+    const linked = validateExpert({ ...base, memberId: "m-1" });
+    expect(linked.ok && linked.data.memberId).toBe("m-1");
+    const empty = validateExpert({ ...base, memberId: "" });
+    expect(empty.ok && empty.data.memberId).toBeUndefined();
+  });
   it("имя инициалами", () => {
     expect(displayName({ fullName: "Иван Петрович Сидоров", nameMode: "initials" })).toBe("И. П. Сидоров");
     expect(displayName({ fullName: "Анна Смирнова", nameMode: "full" })).toBe("Анна Смирнова");

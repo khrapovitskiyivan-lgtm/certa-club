@@ -5,9 +5,21 @@ import type { Invite } from "../core/invites";
 import type { LoginLink } from "../core/entry";
 import type { Listing } from "../core/listing";
 import type { Expert } from "../core/expert";
-import type { ClubEvent, Credential, Inquiry, Member, Store, Verification } from "./store-types";
+import type { ClubEvent, Credential, Inquiry, Member, Store, TgThread, Verification, WebAuthnChallenge } from "./store-types";
 
-type Data = { invites: Invite[]; members: Member[]; loginLinks?: LoginLink[]; credentials?: Credential[]; events?: ClubEvent[]; listings?: Listing[]; inquiries?: Inquiry[]; limits?: Record<string, number[]>; experts?: Expert[] };
+type Data = {
+  invites: Invite[];
+  members: Member[];
+  loginLinks?: LoginLink[];
+  credentials?: Credential[];
+  challenges?: (WebAuthnChallenge & { usedAt?: string })[];
+  tgThreads?: TgThread[];
+  events?: ClubEvent[];
+  listings?: Listing[];
+  inquiries?: Inquiry[];
+  limits?: Record<string, number[]>;
+  experts?: Expert[];
+};
 
 const DATA_DIR = process.env.CERTA_DATA_DIR ?? path.join(process.cwd(), ".data");
 const FILE = path.join(DATA_DIR, "store.json");
@@ -32,6 +44,13 @@ async function save(data: Data): Promise<void> {
   await rename(tmp, FILE);
 }
 
+function assignPatch(target: Record<string, unknown>, patch: Record<string, unknown>) {
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) delete target[k];
+    else target[k] = v;
+  }
+}
+
 // Последовательная очередь записи: исключает гонку двух регистраций по одному коду.
 let queue: Promise<unknown> = Promise.resolve();
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -51,6 +70,9 @@ export const fileStore: Store = {
   async getListing(id) {
     return (await load()).listings?.find((l) => l.id === id);
   },
+  async findListingByPhotoUrl(url) {
+    return (await load()).listings?.find((l) => l.photos?.includes(url));
+  },
   async listListings() {
     return [...((await load()).listings ?? [])].reverse();
   },
@@ -65,13 +87,29 @@ export const fileStore: Store = {
       return true;
     });
   },
+  withdrawMemberListings(memberId, now) {
+    return exclusive(async () => {
+      const d = await load();
+      const iso = now.toISOString();
+      let n = 0;
+      for (const l of d.listings ?? []) {
+        if (l.authorId === memberId && l.status !== "withdrawn") {
+          l.status = "withdrawn";
+          l.withdrawnAt = iso;
+          n += 1;
+        }
+      }
+      if (n > 0) await save(d);
+      return n;
+    });
+  },
   updateListingIf(id, from, patch, rev) {
     return exclusive(async () => {
       const d = await load();
       const l = d.listings?.find((x) => x.id === id);
       if (!l || !from.includes(l.status)) return false;
       if (rev !== undefined && (l.rev ?? 0) !== rev) return false;
-      Object.assign(l, patch);
+      assignPatch(l as Record<string, unknown>, patch);
       await save(d);
       return true;
     });
@@ -94,7 +132,18 @@ export const fileStore: Store = {
       const d = await load();
       const i = d.inquiries?.find((x) => x.id === id);
       if (!i) return false;
-      Object.assign(i, patch);
+      assignPatch(i as Record<string, unknown>, patch);
+      await save(d);
+      return true;
+    });
+  },
+  updateInquiryIf(id, expectedStage, patch, rev) {
+    return exclusive(async () => {
+      const d = await load();
+      const i = d.inquiries?.find((x) => x.id === id);
+      if (!i || (i.stage ?? "new") !== expectedStage) return false;
+      if (rev !== undefined && (i.rev ?? 0) !== rev) return false;
+      assignPatch(i as Record<string, unknown>, patch);
       await save(d);
       return true;
     });
@@ -180,7 +229,9 @@ export const fileStore: Store = {
   addCredential(c) {
     return exclusive(async () => {
       const d = await load();
-      (d.credentials ??= []).push(c);
+      const list = (d.credentials ??= []);
+      if (list.some((x) => x.id === c.id)) return;
+      list.push(c);
       await save(d);
     });
   },
@@ -189,6 +240,13 @@ export const fileStore: Store = {
   },
   async listCredentials(memberId) {
     return ((await load()).credentials ?? []).filter((c) => c.memberId === memberId);
+  },
+  async countCredentialsByMember() {
+    const counts = new Map<string, number>();
+    for (const c of (await load()).credentials ?? []) {
+      counts.set(c.memberId, (counts.get(c.memberId) ?? 0) + 1);
+    }
+    return counts;
   },
   deleteCredentials(memberId) {
     return exclusive(async () => {
@@ -206,6 +264,9 @@ export const fileStore: Store = {
       if (c) c.counter = counter;
       await save(d);
     });
+  },
+  async getInvite(codeHash: string): Promise<Invite | undefined> {
+    return (await load()).invites.find((i) => i.codeHash === codeHash);
   },
   async listInvites(): Promise<Invite[]> {
     return (await load()).invites;
@@ -227,6 +288,41 @@ export const fileStore: Store = {
     return exclusive(async () => {
       const d = await load();
       d.invites.push(invite);
+      await save(d);
+    });
+  },
+  putChallenge(c: WebAuthnChallenge): Promise<void> {
+    return exclusive(async () => {
+      const d = await load();
+      const now = Date.now();
+      d.challenges = (d.challenges ?? []).filter((x) => !x.usedAt && new Date(x.expiresAt).getTime() > now);
+      d.challenges.push(c);
+      await save(d);
+    });
+  },
+  consumeChallenge(id: string, purpose: WebAuthnChallenge["purpose"], now: Date): Promise<WebAuthnChallenge | undefined> {
+    return exclusive(async () => {
+      const d = await load();
+      const c = (d.challenges ?? []).find((x) => x.id === id);
+      if (!c || c.purpose !== purpose || c.usedAt || new Date(c.expiresAt).getTime() <= now.getTime()) return undefined;
+      c.usedAt = now.toISOString();
+      await save(d);
+      return c;
+    });
+  },
+  async getTgThreadByClient(clientChatId: string): Promise<TgThread | undefined> {
+    return (await load()).tgThreads?.find((x) => x.clientChatId === clientChatId);
+  },
+  async getTgThreadByTopic(topicId: number): Promise<TgThread | undefined> {
+    return (await load()).tgThreads?.find((x) => x.topicId === topicId);
+  },
+  putTgThread(t: TgThread): Promise<void> {
+    return exclusive(async () => {
+      const d = await load();
+      const list = (d.tgThreads ??= []);
+      const idx = list.findIndex((x) => x.clientChatId === t.clientChatId);
+      if (idx >= 0) list[idx] = t;
+      else list.push(t);
       await save(d);
     });
   },
@@ -261,13 +357,16 @@ export const fileStore: Store = {
   async listMembers(): Promise<Member[]> {
     return (await load()).members;
   },
+  async listCouncilMembers(): Promise<Member[]> {
+    return (await load()).members.filter((m) => m.role === "council" && m.status === "active" && !m.blockedAt);
+  },
   // Частичное обновление участника одной операцией.
   updateMember(id: string, patch: Partial<Omit<Member, "id">>): Promise<boolean> {
     return exclusive(async () => {
       const d = await load();
       const m = d.members.find((x) => x.id === id);
       if (!m) return false;
-      Object.assign(m, patch);
+      assignPatch(m as Record<string, unknown>, patch);
       await save(d);
       return true;
     });
@@ -284,14 +383,17 @@ export const fileStore: Store = {
     });
   },
   // Помечает приглашение использованным и создаёт участника одной операцией.
-  redeem(codeHash: string, member: Member, now: Date): Promise<"ok" | "unavailable" | "email_taken"> {
+  redeem(codeHash: string, member: Member, now: Date): Promise<"ok" | "unavailable" | "email_taken" | "pseudonym_taken"> {
     return exclusive(async () => {
       const d = await load();
       const inv = d.invites.find((i) => i.codeHash === codeHash);
       if (!inv || inv.usedAt || inv.revokedAt || new Date(inv.expiresAt) <= now) return "unavailable";
-      if (d.members.some((m) => m.email === member.email)) return "email_taken";
+      const email = member.email.trim().toLowerCase();
+      if (d.members.some((m) => m.email === email)) return "email_taken";
+      const pLower = member.pseudonym.trim().toLowerCase();
+      if (d.members.some((m) => m.pseudonym.trim().toLowerCase() === pLower)) return "pseudonym_taken";
       inv.usedAt = now.toISOString();
-      d.members.push(member);
+      d.members.push({ ...member, email });
       await save(d);
       return "ok";
     });

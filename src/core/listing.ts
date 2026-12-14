@@ -72,6 +72,7 @@ export type Listing = {
   onRequest?: boolean;
   // Тихий лот: виден только автору и совету, куратор предлагает его лично.
   quiet?: boolean;
+  specs?: ListingSpecs;
   country: string;
   city: string;
   // Адреса фото: /api/file/... (загруженные) или /demo/... (тестовые). Первое фото: обложка.
@@ -141,4 +142,131 @@ export function rejectText(reason: string, note: string): string | null {
 export function formatAmount(amount: number | undefined, currency: Currency): string {
   if (amount === undefined) return "";
   return `${amount.toLocaleString("ru-RU")} ${CURRENCIES[currency]}`;
+}
+
+export type ListingSpecs = {
+  reference?: string;
+  year?: string;
+  caliber?: string;
+  kit?: string;
+  metal?: string;
+  stone?: string;
+  certificate?: string;
+  author?: string;
+  technique?: string;
+  dimensions?: string;
+  provenance?: string;
+};
+
+export const SPEC_LABELS: Record<keyof ListingSpecs, string> = {
+  reference: "Референс / модель",
+  year: "Год / период",
+  caliber: "Механизм / калибр",
+  kit: "Комплектность (коробка, документы)",
+  metal: "Металл / проба",
+  stone: "Камень и характеристики",
+  certificate: "Сертификат / грейд",
+  author: "Автор / мастерская",
+  technique: "Техника и материал",
+  dimensions: "Размеры",
+  provenance: "Провенанс / происхождение",
+};
+
+export const CATEGORY_SPEC_KEYS: Record<Category, (keyof ListingSpecs)[]> = {
+  watches: ["reference", "year", "caliber", "kit"],
+  jewelry: ["metal", "stone", "certificate", "kit"],
+  art: ["author", "year", "technique", "dimensions", "provenance"],
+  collectibles: ["year", "metal", "certificate", "provenance"],
+};
+
+export function parseSpecs(raw: Record<string, unknown>): ListingSpecs | undefined {
+  const out: ListingSpecs = {};
+  for (const k of Object.keys(SPEC_LABELS) as (keyof ListingSpecs)[]) {
+    const rawVal = raw[`spec_${k}`];
+    if (typeof rawVal !== "string") continue;
+    const v = rawVal.trim().slice(0, 160);
+    if (v) out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function specRows(category: Category, specs?: ListingSpecs): { label: string; value: string }[] {
+  if (!specs) return [];
+  const ordered = CATEGORY_SPEC_KEYS[category] ?? (Object.keys(SPEC_LABELS) as (keyof ListingSpecs)[]);
+  const keys = [...ordered, ...(Object.keys(SPEC_LABELS) as (keyof ListingSpecs)[]).filter((k) => !ordered.includes(k))];
+  const rows: { label: string; value: string }[] = [];
+  for (const k of keys) {
+    const v = specs[k];
+    if (v) rows.push({ label: SPEC_LABELS[k], value: v });
+  }
+  return rows;
+}
+
+export function specsText(specs?: ListingSpecs): string {
+  if (!specs) return "";
+  return Object.values(specs).filter(Boolean).join(" ");
+}
+
+export function detectContacts(text: string): string[] {
+  const found: string[] = [];
+  if (/(?:\+7|8\s*\(?\d{3}|\+\d{1,3}[\s-]?\(?\d{2,4}|\b\d{3}[\s-]\d{3}[\s-]\d{2}[\s-]\d{2}\b|\b\d{10,11}\b)/.test(text)) {
+    found.push("телефон");
+  }
+  if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text)) found.push("почта");
+  if (/(?:^|[\s(,])@[a-zA-Z0-9_]{4,}\b|t\.me\/|telegram|телеграм/i.test(text)) found.push("Telegram");
+  if (/wa\.me\/|whatsapp|ватсап|viber/i.test(text)) found.push("мессенджер");
+  if (/https?:\/\/|\b[\w-]+\.(?:ru|com|org|net|me|io)\b/i.test(text)) found.push("ссылка");
+  return found;
+}
+
+function wordsOf(s: string): Set<string> {
+  return new Set(
+    s
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 3),
+  );
+}
+
+// Подбор подходящих открытых запросов «Ищут в клубе» под тихий лот.
+export function matchQuietToRequests(
+  quietLot: Listing,
+  requests: readonly Listing[],
+): { request: Listing; score: number; reasons: string[] }[] {
+  const lotWords = wordsOf(`${quietLot.title} ${quietLot.specs?.reference ?? ""} ${quietLot.specs?.author ?? ""}`);
+  const out: { request: Listing; score: number; reasons: string[] }[] = [];
+
+  for (const r of requests) {
+    if (r.kind !== "request" || r.status !== "active" || r.authorId === quietLot.authorId) continue;
+    if (r.category !== quietLot.category) continue;
+
+    let score = 1;
+    const reasons: string[] = [CATEGORIES[r.category]];
+
+    const reqWords = wordsOf(`${r.title} ${r.specs?.reference ?? ""} ${r.specs?.author ?? ""}`);
+    const overlap = [...lotWords].filter((w) => reqWords.has(w));
+    if (overlap.length > 0) {
+      score += Math.min(6, overlap.length * 2);
+      reasons.push(`совпадения: ${overlap.slice(0, 3).join(", ")}`);
+    }
+
+    if (r.city.trim().toLowerCase() === quietLot.city.trim().toLowerCase()) {
+      score += 2;
+      reasons.push(`город ${r.city}`);
+    } else if (r.country.trim().toLowerCase() === quietLot.country.trim().toLowerCase()) {
+      score += 1;
+      reasons.push(`страна ${r.country}`);
+    }
+
+    if (quietLot.onRequest || r.amount === undefined) {
+      score += 1;
+    } else if (quietLot.amount !== undefined && r.currency === quietLot.currency && quietLot.amount <= r.amount) {
+      score += 2;
+      reasons.push("в рамках бюджета");
+    }
+
+    out.push({ request: r, score, reasons });
+  }
+
+  return out.sort((a, b) => b.score - a.score).slice(0, 3);
 }

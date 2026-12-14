@@ -11,17 +11,23 @@ function limiter(name: string, max: number, windowMs: number) {
 }
 
 export const inviteLimiter = limiter("invite", 10, 15 * 60 * 1000);
-// Вход по паролю: по почте (нельзя обойти сменой адреса) и отдельно по адресу клиента.
+// Вход по паролю: по связке почта+IP (чужой адрес не блокирует владельца), общий по почте и по IP.
 export const loginLimiter = limiter("login", 5, 15 * 60 * 1000);
+export const loginEmailGlobalLimiter = limiter("login_email", 30, 15 * 60 * 1000);
 export const loginIpLimiter = limiter("login_ip", 30, 15 * 60 * 1000);
 // Общий потолок на ввод кодов приглашения со всех адресов вместе.
-// Письма со ссылкой входа: не больше трёх на почту за 15 минут.
+// Письма со ссылкой входа: по связке почта+IP и общий лимит на почту.
 export const emailLinkLimiter = limiter("email_link", 3, 15 * 60 * 1000);
+export const emailLinkGlobalLimiter = limiter("email_link_all", 10, 15 * 60 * 1000);
 export const inviteGlobalLimiter = limiter("invite_all", 200, 15 * 60 * 1000);
+// Смена пароля: не больше 5 попыток на участника за 15 минут.
+export const passwordChangeLimiter = limiter("pw_change", 5, 15 * 60 * 1000);
 // Загрузка файлов: не больше 60 на участника за 15 минут.
 export const uploadLimiter = limiter("upload", 60, 15 * 60 * 1000);
 // Отклики: не больше 20 на участника в час, чтобы не засыпать совет и авторов письмами.
 export const inquiryLimiter = limiter("inquiry", 20, 60 * 60 * 1000);
+// Рекомендации знакомых: не больше 5 в час на участника.
+export const recommendLimiter = limiter("recommend", 5, 60 * 60 * 1000);
 
 // X-Forwarded-For задаёт клиент. Доверяем только последней записи, которую добавил наш прокси,
 // и только если прокси явно включён (CERTA_TRUST_PROXY=1). Иначе адрес неизвестен (null),

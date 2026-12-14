@@ -7,12 +7,24 @@ import { createLoginLink, classifyEntry, LINK_TTL_MIN } from "@/core/entry";
 import { checkInvite, hashCode, normalizeCode } from "@/core/invites";
 import { validateRegistration, type FieldErrors } from "@/core/registration";
 import { validateVerification, type VerificationErrors } from "@/core/verification";
-import { clientIp, currentMember, emailLinkLimiter, inviteGlobalLimiter, inviteLimiter, loginIpLimiter, loginLimiter, startMemberSession } from "@/server/auth";
+import {
+  clientIp,
+  currentMember,
+  emailLinkGlobalLimiter,
+  emailLinkLimiter,
+  inviteGlobalLimiter,
+  inviteLimiter,
+  loginEmailGlobalLimiter,
+  loginIpLimiter,
+  loginLimiter,
+  startMemberSession,
+} from "@/server/auth";
 import { logEvent } from "@/server/events";
-import { hashPassword, verifyPassword } from "@/server/password";
+import { DUMMY_HASH, hashPassword, MAX_PASSWORD_LEN, verifyPassword } from "@/server/password";
 import { safeNext } from "@/core/next-path";
+import { curatorSignatureText } from "@/core/curator";
 import { sendMail } from "@/server/mail";
-import { registrationMemberId } from "@/server/session";
+import { notifyCurators } from "@/server/telegram";
 import { store } from "@/server/store";
 import { baseUrl } from "@/server/base-url";
 
@@ -36,7 +48,8 @@ export async function enterCode(_prev: CodeState, formData: FormData): Promise<C
     if (!(await inviteGlobalLimiter.hit("all")) || (ip && !(await inviteLimiter.hit(ip)))) {
       return { error: "Слишком много попыток. Попробуйте позже" };
     }
-    const r = checkInvite(await store.listInvites(), entry.code, new Date());
+    const inv = await store.getInvite(hashCode(entry.code));
+    const r = checkInvite(inv ? [inv] : [], entry.code, new Date());
     if (!r.ok) return { error: "Приглашение не найдено или уже недействительно" };
     redirect(`/invite/${entry.code}`);
   }
@@ -46,15 +59,17 @@ export async function enterCode(_prev: CodeState, formData: FormData): Promise<C
     const email = entry.email;
     const password = String(formData.get("password") ?? "");
     if (!password) return { error: "Введите пароль", email };
-    if (!(await loginLimiter.hit(email)) || (ip && !(await loginIpLimiter.hit(ip)))) {
+    if (password.length > MAX_PASSWORD_LEN) return { error: "Неверная почта или пароль", email };
+    const emailKey = ip ? `${email}:${ip}` : email;
+    if (!(await loginLimiter.hit(emailKey)) || !(await loginEmailGlobalLimiter.hit(email)) || (ip && !(await loginIpLimiter.hit(ip)))) {
       return { error: "Слишком много попыток. Попробуйте через 15 минут", email };
     }
     const m = await store.findByEmail(email);
     // Хеш проверяем всегда, чтобы время ответа не выдавало, существует ли почта.
-    const ok = await verifyPassword(password, m?.passwordHash ?? "scrypt$00$00");
+    const ok = await verifyPassword(password, m?.passwordHash ?? DUMMY_HASH);
     // Заблокированному отвечаем так же, как на неверный пароль.
     if (!m || !ok || m.blockedAt) return { error: "Неверная почта или пароль", email };
-    await loginLimiter.reset(email);
+    await loginLimiter.reset(emailKey);
     await logEvent("login", `Вход по паролю: ${m.pseudonym}`, m.id);
     await startMemberSession(m.id);
     redirect(m.role === "council" ? "/council" : "/club");
@@ -63,7 +78,8 @@ export async function enterCode(_prev: CodeState, formData: FormData): Promise<C
   // «Забыли пароль?»: ответ одинаковый всегда, письмо уходит только настоящему участнику.
   // Поиск участника и отправка письма идут после ответа (after): время ответа не зависит
   // от того, есть ли такая почта в клубе и как быстро отвечает почтовый сервис.
-  if (await emailLinkLimiter.hit(entry.email)) {
+  const linkKey = ip ? `${entry.email}:${ip}` : entry.email;
+  if ((await emailLinkLimiter.hit(linkKey)) && (await emailLinkGlobalLimiter.hit(entry.email))) {
     const email = entry.email;
     after(async () => {
       const m = await store.findByEmail(email);
@@ -100,8 +116,15 @@ export async function register(code: string, _prev: RegisterState, formData: For
   delete values.password;
   delete values.passwordConfirm;
 
+  const ip = await clientIp();
+  if (!(await inviteGlobalLimiter.hit("all")) || (ip && !(await inviteLimiter.hit(ip)))) {
+    return { formError: "Слишком много попыток. Попробуйте позже", values };
+  }
+
   const now = new Date();
-  const check = checkInvite(await store.listInvites(), code, now);
+  const norm = normalizeCode(code);
+  const inv = norm ? await store.getInvite(hashCode(norm)) : undefined;
+  const check = checkInvite(inv ? [inv] : [], code, now);
   if (!check.ok) return { formError: "Приглашение недействительно", values };
 
   const v = validateRegistration(raw);
@@ -122,6 +145,8 @@ export async function register(code: string, _prev: RegisterState, formData: For
       about: d.about,
       passwordHash: await hashPassword(d.password),
       invitedAs: check.invite.inviteeName,
+      invitedByMemberId: check.invite.invitedByMemberId,
+      invitedByName: check.invite.invitedByName,
       // Первый член совета входит сразу; проверку остальных проводит уже совет.
       status: check.invite.council ? "active" : "awaiting_kyc",
       ...(check.invite.council ? { role: "council" as const, activatedAt: now.toISOString() } : {}),
@@ -131,6 +156,7 @@ export async function register(code: string, _prev: RegisterState, formData: For
   );
   if (result === "unavailable") return { formError: "Приглашение уже использовано", values };
   if (result === "email_taken") return { errors: { email: "Этот адрес уже зарегистрирован" }, values };
+  if (result === "pseudonym_taken") return { errors: { pseudonym: "Этот псевдоним уже занят" }, values };
   // Следующий шаг: ключ входа (Face ID). Полная сессия появится только после него.
   await logEvent("registered", `Регистрация: ${d.pseudonym} по приглашению «${check.invite.inviteeName}»`, memberId);
   // Пароль задан: это полноценный вход. Face ID предложим позже, в обычном браузере.
@@ -142,7 +168,7 @@ export type VerifyState = { errors?: VerificationErrors; formError?: string; val
 
 export async function submitVerification(_prev: VerifyState, formData: FormData): Promise<VerifyState> {
   const values = Object.fromEntries(formData) as Record<string, string>;
-  const id = (await registrationMemberId()) ?? (await currentMember())?.id;
+  const id = (await currentMember())?.id;
   if (!id) return { formError: "Сессия истекла. Обратитесь к куратору клуба.", values };
 
   const v = validateVerification(values);
@@ -156,6 +182,21 @@ export async function submitVerification(_prev: VerifyState, formData: FormData)
       : { ...v.data, submittedAt },
   );
   if (!ok) return { formError: "Не удалось сохранить. Обратитесь к куратору клуба.", values };
-  await logEvent("verification", `Отправлена верификация: ${v.data.method === "self" ? "лично" : "через агента"}`, id);
+  const methodText = v.data.method === "self" ? "лично" : "через агента";
+  await logEvent("verification", `Отправлена верификация: ${methodText}`, id);
+  after(async () => {
+    const base = baseUrl();
+    const member = await store.getMember(id);
+    const label = member?.pseudonym ?? "участник";
+    const council = await store.listCouncilMembers();
+    for (const c of council) {
+      await sendMail(
+        c.email,
+        "Новая заявка на верификацию",
+        `Здравствуйте.\n\nПоступила заявка на подтверждение участия: ${label} (${methodText}).\n\nКабинет совета: ${base}/council\n\n${curatorSignatureText()}`,
+      );
+    }
+    await notifyCurators(`Новая заявка на верификацию: ${label} (${methodText}).\nКабинет совета: ${base}/council`);
+  });
   redirect(`/club/verify?next=${encodeURIComponent(safeNext(values.next))}`);
 }

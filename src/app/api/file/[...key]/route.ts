@@ -15,9 +15,35 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/file/[...key]">
   // Права совета (все файлы, в том числе документы верификации) только при входе по ключу.
   const isCouncil = (m.role === "council" && (await strongSession()));
   let allowed = p.memberId === m.id || isCouncil;
+  const url = fileUrl(key);
   if (!allowed && p.kind === "photo") {
-    const url = fileUrl(key);
-    allowed = (await store.listListings()).some((l) => l.photos?.includes(url) && visibleTo(l, m.id, isCouncil));
+    const photoListing = await store.findListingByPhotoUrl(url);
+    allowed = Boolean(photoListing && visibleTo(photoListing, m.id, isCouncil));
+  }
+  if (!allowed) {
+    const inquiries = await store.listInquiries();
+    // Стороны сделки видят заключение, фото приёма и документы по своей сделке.
+    if (
+      inquiries.some(
+        (i) =>
+          (i.authorId === m.id || i.fromId === m.id) &&
+          (i.expertise?.reportDoc?.key === key ||
+            i.expertise?.intakePhotos?.includes(url) ||
+            i.docs?.some((d) => d.key === key)),
+      )
+    ) {
+      allowed = true;
+    } else {
+      // Назначенный эксперт видит фото и документы о происхождении лота до завершения работы.
+      const assigned = inquiries.filter((i) => i.expertise?.expertMemberId === m.id && i.expertise.status !== "declined");
+      for (const i of assigned) {
+        const l = await store.getListing(i.listingId);
+        if (l && (l.photos?.includes(url) || l.docs?.some((d) => d.key === key))) {
+          allowed = true;
+          break;
+        }
+      }
+    }
   }
   if (!allowed) return new Response("Не найдено", { status: 404 });
 

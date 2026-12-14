@@ -13,6 +13,9 @@ export type Invite = {
   inviteeName: string;
   // Первичное приглашение: по нему регистрируется первый член экспертного совета.
   council?: boolean;
+  // Кто рекомендовал кандидата (для учёта вознаграждений и проверки конфликта интересов эксперта).
+  invitedByMemberId?: string;
+  invitedByName?: string;
   createdAt: string;
   expiresAt: string;
   usedAt?: string;
@@ -54,7 +57,12 @@ function sameHash(a: string, b: string): boolean {
   return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
-export function createInvite(inviteeName: string, now: Date, ttlDays: number): { code: string; invite: Invite } {
+export function createInvite(
+  inviteeName: string,
+  now: Date,
+  ttlDays: number,
+  referrer?: { id: string; name: string },
+): { code: string; invite: Invite } {
   const code = generateCode();
   const expires = new Date(now.getTime() + ttlDays * 24 * 60 * 60 * 1000);
   return {
@@ -62,6 +70,7 @@ export function createInvite(inviteeName: string, now: Date, ttlDays: number): {
     invite: {
       codeHash: hashCode(code),
       inviteeName: inviteeName.trim(),
+      ...(referrer ? { invitedByMemberId: referrer.id, invitedByName: referrer.name } : {}),
       createdAt: now.toISOString(),
       expiresAt: expires.toISOString(),
     },

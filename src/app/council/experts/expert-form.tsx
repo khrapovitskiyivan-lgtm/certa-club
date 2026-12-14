@@ -2,11 +2,15 @@
 
 import { useActionState } from "react";
 import { EXPERT_FIELDS, NAME_MODES, type Expert } from "@/core/expert";
+import type { Member } from "@/server/store";
 import { saveExpertAction, type ExpertFormState } from "./actions";
 import s from "../../invite/invite.module.css";
 
+type MemberChoice = Pick<Member, "id" | "pseudonym" | "fullName" | "role">;
+
 // Профиль эксперта: новый (без expert) или правка существующего.
-export function ExpertForm({ expert }: { expert?: Expert }) {
+export function ExpertForm({ expert, members }: { expert?: Expert; members: MemberChoice[] }) {
+  const sortedMembers = [...members].sort((a, b) => (a.role === "expert" ? -1 : 1) - (b.role === "expert" ? -1 : 1));
   const [state, action, pending] = useActionState<ExpertFormState, FormData>(saveExpertAction, {});
   const e = state.errors ?? {};
   const id = expert?.id ?? "new";
@@ -91,6 +95,19 @@ export function ExpertForm({ expert }: { expert?: Expert }) {
           Город (необязательно)
         </label>
         <input id={`ct-${id}`} name="city" className={s.input} defaultValue={val("city", v?.city)} />
+      </div>
+      <div className={s.field}>
+        <label htmlFor={`mb-${id}`} className={s.label}>
+          Учётная запись в клубе для доступа в /expert (необязательно)
+        </label>
+        <select id={`mb-${id}`} name="memberId" className={s.select} defaultValue={val("memberId", v?.memberId)}>
+          <option value="">Не привязан к аккаунту</option>
+          {sortedMembers.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.pseudonym} ({m.fullName}){m.role === "expert" ? " · эксперт" : ""}
+            </option>
+          ))}
+        </select>
       </div>
       <div className={s.agree}>
         <label className={s.check}>

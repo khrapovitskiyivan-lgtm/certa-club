@@ -36,28 +36,32 @@ async function ClubContent({ searchParams }: { searchParams: Params }) {
   await connection();
   const m = await currentMember();
   if (!m) redirect("/login");
-  const hasKey = (await store.listCredentials(m.id)).length > 0;
+  const isVerified = m.status === "active";
+  const hasKey = isVerified ? (await store.listCredentials(m.id)).length > 0 : true;
   const banners = (
     <>
       {!m.passwordHash && <SetPassword email={m.email} />}
       {!hasKey && <PasskeyOffer />}
-      {m.status !== "active" && <VerifyNotice me={m} action="размещать и откликаться" next="/club" />}
+      {!isVerified && <VerifyNotice me={m} action="размещать и откликаться" next="/club" />}
     </>
   );
 
   const sp = await searchParams;
   const tab = one(sp.tab) === "requests" ? "request" : "offer";
   const category = one(sp.category) as Category | "";
-  const country = one(sp.country).trim().toLowerCase();
+  const countryRaw = isVerified ? one(sp.country).trim() : "";
+  const country = countryRaw.toLowerCase();
   const isCouncil = (m.role === "council" && (await strongSession()));
 
   const listings = await store.listListings();
   const all = listings.filter((l) => l.kind === tab && l.status === "active" && visibleTo(l, m.id, isCouncil));
+  const countries = Array.from(new Set(all.map((l) => l.country).filter(Boolean))).sort((a, b) => a.localeCompare(b, "ru"));
   // Свои лоты, которые ещё не на витрине: на проверке или возвращены на доработку.
   const mineInReview = listings.filter((l) => l.authorId === m.id && (l.status === "pending" || l.status === "rejected"));
   const items = all.filter(
-    (l) => (!category || l.category === category) && (!country || l.country.toLowerCase().includes(country)),
+    (l) => (!category || l.category === category) && (!country || l.country.toLowerCase() === country),
   );
+  const hasFilters = Boolean(category || countryRaw);
 
   return (
     <>
@@ -97,20 +101,51 @@ async function ClubContent({ searchParams }: { searchParams: Params }) {
             </option>
           ))}
         </select>
-        <input name="country" defaultValue={one(sp.country)} placeholder="Страна" aria-label="Страна" />
-        <button type="submit" className={c.navBtn}>
-          Показать
+        {isVerified && (
+          <select name="country" defaultValue={countryRaw} aria-label="Страна">
+            <option value="">Все страны</option>
+            {countries.map((cn) => (
+              <option key={cn} value={cn}>
+                {cn}
+              </option>
+            ))}
+          </select>
+        )}
+        <button type="submit" className={c.filterBtn}>
+          Применить
         </button>
+        {hasFilters && (
+          <Link href={tab === "request" ? "/club?tab=requests" : "/club"} className={c.filterReset}>
+            Сбросить
+          </Link>
+        )}
       </form>
 
       {items.length === 0 ? (
-        <p className={c.empty}>
-          {all.length === 0
-            ? tab === "offer"
-              ? "Предложений пока нет. Станьте первым: «Предложить»."
-              : "Запросов пока нет. Ищете что-то? «Ищу»."
-            : "По этим условиям ничего не нашлось."}
-        </p>
+        <div className={c.empty}>
+          <p>
+            {all.length === 0
+              ? tab === "offer"
+                ? "Предложений в клубе пока нет."
+                : "Запросов в клубе пока нет."
+              : "По выбранным условиям ничего не нашлось."}
+          </p>
+          <div className={c.emptyActions}>
+            {hasFilters && (
+              <Link href={tab === "request" ? "/club?tab=requests" : "/club"} style={{ textDecoration: "underline", color: "var(--accent)" }}>
+                Сбросить фильтр
+              </Link>
+            )}
+            {isVerified && (
+              <Link
+                href={tab === "offer" ? "/club/new?kind=offer" : "/club/new?kind=request"}
+                style={{ textDecoration: "underline", color: "var(--ink)" }}
+              >
+                {tab === "offer" ? "Разместить вещь →" : "Создать запрос →"}
+              </Link>
+            )}
+          </div>
+        </div>
       ) : (
         <div className={c.grid}>
           {items.map((l) => (
@@ -121,10 +156,16 @@ async function ClubContent({ searchParams }: { searchParams: Params }) {
               )}
               <span className={c.cardCat}>{CATEGORIES[l.category]}</span>
               <span className={c.cardTitle}>{l.title}</span>
-              <span className={c.price}>{price(l)}</span>
-              <span className={c.cardMeta}>
-                {l.country}, {l.city} · {l.authorPseudonym}
-              </span>
+              {isVerified ? (
+                <>
+                  <span className={c.price}>{price(l)}</span>
+                  <span className={c.cardMeta}>
+                    {l.country}, {l.city} · {l.authorPseudonym}
+                  </span>
+                </>
+              ) : (
+                <span className={c.teaserNote}>Цена, город и детали доступны после подтверждения участия</span>
+              )}
               {l.quiet && <span className={c.badge}>Тихий лот</span>}
               {l.demo && <span className={c.badge}>Тестовый</span>}
             </Link>

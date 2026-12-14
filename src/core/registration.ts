@@ -2,6 +2,32 @@
 import { z } from "zod";
 import { formatPhone, isCompletePhone } from "./phone";
 
+const RESERVED_PSEUDONYMS = [
+  "куратор",
+  "совет",
+  "админ",
+  "admin",
+  "certa",
+  "серта",
+  "эксперт",
+  "модератор",
+  "поддержка",
+  "support",
+  "демо",
+  "demo",
+  "клуб",
+  "club",
+];
+
+export function pseudonymError(value: string): string | null {
+  const v = value.trim();
+  if ((v.match(/\d/g) ?? []).length >= 5) return "Не используйте номера телефонов или наборы цифр в псевдониме";
+  if (/@|t\.me|wa\.me|whatsapp|telegram|http|\.ru\b|\.com\b/i.test(v)) return "Не используйте контакты и ссылки в псевдониме";
+  const lower = v.toLowerCase();
+  if (RESERVED_PSEUDONYMS.some((w) => lower.includes(w))) return "Это служебное имя, выберите другой псевдоним";
+  return null;
+}
+
 export const registrationSchema = z
   .object({
     fullName: z.string().trim().min(2, "Укажите имя и фамилию").max(120),
@@ -23,6 +49,10 @@ export const registrationSchema = z
     password: z.string().min(8, "Не короче 8 символов").max(128),
     passwordConfirm: z.string(),
     agreeRules: z.literal("on", { message: "Нужно согласие с правилами клуба" }),
+  })
+  .superRefine((d, ctx) => {
+    const err = pseudonymError(d.pseudonym);
+    if (err) ctx.addIssue({ code: "custom", path: ["pseudonym"], message: err });
   });
 
 export type RegistrationInput = z.infer<typeof registrationSchema>;

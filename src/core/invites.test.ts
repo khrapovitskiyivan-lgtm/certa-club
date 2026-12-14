@@ -57,6 +57,12 @@ describe("проверка приглашения", () => {
     const later = new Date(NOW.getTime() + 15 * 24 * 3600 * 1000);
     expect(checkInvite([invite], code, later)).toEqual({ ok: false, reason: "expired" });
   });
+
+  it("сохраняет рекомендателя в приглашении", () => {
+    const { invite } = createInvite("Алексей", NOW, 14, { id: "m-ref", name: "Хронос (Иван)" });
+    expect(invite.invitedByMemberId).toBe("m-ref");
+    expect(invite.invitedByName).toBe("Хронос (Иван)");
+  });
 });
 
 describe("форма регистрации", () => {
