@@ -197,17 +197,6 @@ export function AppHeaderNav({
         </div>
       </div>
 
-      {(isClubRoot || isLots) && isActive && (
-        <div className={h.actions}>
-          <Link href="/club/new?kind=offer" className={h.action}>
-            Разместить вещь
-          </Link>
-          <Link href="/club/new?kind=request" className={h.action}>
-            Оставить запрос
-          </Link>
-        </div>
-      )}
-
       {area === "council" && (
         <div className={h.subBar}>
           <span>Экспертный совет</span>

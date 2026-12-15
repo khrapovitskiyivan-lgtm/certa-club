@@ -862,6 +862,18 @@
 }
 
 @media (max-width: 640px) {
+  .tabs {
+    gap: 16px;
+  }
+  .tab,
+  .tabActive {
+    font-size: 18px;
+  }
+  .tabCount {
+    margin-left: 6px;
+    padding: 1px 6px;
+    font-size: 11px;
+  }
   .searchRow {
     grid-template-columns: 1fr;
   }
@@ -901,7 +913,8 @@
 }
 
 .modeTabs {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   flex-wrap: wrap;
   border: 1px solid var(--line);
   border-radius: 6px;
