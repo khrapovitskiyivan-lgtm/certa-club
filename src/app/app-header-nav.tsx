@@ -89,7 +89,7 @@ export function AppHeaderNav({
     setSheetOpen(false);
   };
 
-  const isClubRoot = pathname === "/club";
+  const isClubRoot = pathname === "/club" || pathname.startsWith("/club/item/");
   const isLots = pathname.startsWith("/club/lots");
   const isDeals = pathname.startsWith("/club/deals");
   const isExperts = pathname.startsWith("/club/experts");
@@ -128,22 +128,22 @@ export function AppHeaderNav({
         </div>
 
         <nav className={h.inline} aria-label="Меню">
-          <Link href="/club" className={isClubRoot ? h.activeLink : undefined} aria-current={isClubRoot ? "page" : undefined}>
+          <Link href="/club" className={isClubRoot ? h.activeLink : h.navLink} aria-current={isClubRoot ? "page" : undefined}>
             Витрина
           </Link>
-          <Link href="/club/lots" className={isLots ? h.activeLink : undefined} aria-current={isLots ? "page" : undefined}>
+          <Link href="/club/lots" className={isLots ? h.activeLink : h.navLink} aria-current={isLots ? "page" : undefined}>
             Мои лоты
           </Link>
-          <Link href="/club/deals" className={isDeals ? h.activeLink : undefined} aria-current={isDeals ? "page" : undefined}>
+          <Link href="/club/deals" className={isDeals ? h.activeLink : h.navLink} aria-current={isDeals ? "page" : undefined}>
             Мои сделки{openDealsCount > 0 ? ` (${openDealsCount})` : ""}
           </Link>
-          <Link href="/club/experts" className={isExperts ? h.activeLink : undefined} aria-current={isExperts ? "page" : undefined}>
+          <Link href="/club/experts" className={isExperts ? h.activeLink : h.navLink} aria-current={isExperts ? "page" : undefined}>
             Эксперты
           </Link>
           {!isActive && (
             <Link
               href="/club/verify"
-              className={pathname.startsWith("/club/verify") ? h.activeLink : undefined}
+              className={pathname.startsWith("/club/verify") ? h.activeLink : h.navLink}
               aria-current={pathname.startsWith("/club/verify") ? "page" : undefined}
             >
               Верификация

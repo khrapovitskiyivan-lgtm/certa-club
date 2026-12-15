@@ -55,15 +55,29 @@
   font-family: var(--font-serif), serif;
   font-size: 25px;
   font-weight: 500;
-  padding-bottom: 10px;
+  padding: 0 0 10px;
   color: var(--ink-2);
+  background: none;
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  transition: color 180ms ease, border-color 180ms ease;
+}
+
+.tab:hover {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
 }
 
 .tabActive {
   font-weight: 600;
   color: var(--ink);
-  border-bottom: 1.5px solid var(--accent);
-  margin-bottom: -1px;
+  border-bottom-color: var(--accent);
+}
+
+.tabs:has(.tab:hover) .tabActive:not(:hover) {
+  border-bottom-color: transparent;
 }
 
 .filters {

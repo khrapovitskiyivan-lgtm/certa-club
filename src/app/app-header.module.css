@@ -47,6 +47,12 @@
   padding: 5px 10px;
   border-radius: 3px;
   color: var(--ink-2);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.roleTab:hover {
+  color: var(--ink);
+  background: rgba(47, 58, 51, 0.05);
 }
 
 .roleTabActive {
@@ -73,11 +79,26 @@
   color: var(--ink);
 }
 
+.navLink,
+.activeLink {
+  padding-bottom: 3px;
+  border-bottom: 1.5px solid transparent;
+  transition: color 180ms ease, border-color 180ms ease;
+}
+
+.navLink:hover {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
 .activeLink {
   color: var(--ink);
-  border-bottom: 1.5px solid var(--accent);
-  padding-bottom: 3px;
+  border-bottom-color: var(--accent);
   font-weight: 500;
+}
+
+.inline:has(.navLink:hover) .activeLink:not(:hover) {
+  border-bottom-color: transparent;
 }
 
 .addPill {

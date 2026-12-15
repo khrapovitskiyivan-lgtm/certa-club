@@ -103,7 +103,6 @@ export function ClubCatalog({
           role="tab"
           aria-selected={tab === "offer"}
           className={tab === "offer" ? c.tabActive : c.tab}
-          style={{ background: "none", borderTop: 0, borderLeft: 0, borderRight: 0, cursor: "pointer" }}
           onClick={() => setTab("offer")}
         >
           Предложения клуба
@@ -114,7 +113,6 @@ export function ClubCatalog({
           role="tab"
           aria-selected={tab === "request"}
           className={tab === "request" ? c.tabActive : c.tab}
-          style={{ background: "none", borderTop: 0, borderLeft: 0, borderRight: 0, cursor: "pointer" }}
           onClick={() => setTab("request")}
         >
           Ищут в клубе
