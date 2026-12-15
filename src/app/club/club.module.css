@@ -116,8 +116,9 @@
 .cardTitle {
   font-family: var(--font-serif), serif;
   font-weight: 600;
-  font-size: 24px;
+  font-size: 23px;
   line-height: 1.18;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .cardMeta {
@@ -126,7 +127,12 @@
 }
 
 .price {
-  font-size: 15px;
+  font-family: var(--font-serif), serif;
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 1.22;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ink);
 }
 
 .badge {
@@ -153,9 +159,10 @@
 
 .itemTitle {
   font-family: var(--font-serif), serif;
-  font-weight: 500;
-  font-size: clamp(30px, 4.5vw, 42px);
-  line-height: 1.15;
+  font-weight: 600;
+  font-size: clamp(25px, 3vw, 30px);
+  line-height: 1.18;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .itemText {
@@ -589,10 +596,11 @@
   justify-content: center;
   padding: 16px;
   text-align: center;
-  font-family: var(--font-serif), serif;
-  font-style: italic;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
   font-weight: 500;
-  font-size: 20px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--ink-2);
 }
 
@@ -610,8 +618,10 @@
 }
 
 .catalogPrice {
-  font-size: 16px;
-  font-weight: 600;
+  font-family: var(--font-serif), serif;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.22;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--ink);
 }
@@ -852,11 +862,12 @@
 }
 
 .itemPrice {
-  font-size: 24px;
-  font-weight: 600;
+  font-family: var(--font-serif), serif;
+  font-size: 22px;
+  font-weight: 500;
   font-variant-numeric: lining-nums tabular-nums;
   color: var(--ink);
-  line-height: 1.2;
+  line-height: 1.22;
 }
 
 @media (max-width: 860px) {

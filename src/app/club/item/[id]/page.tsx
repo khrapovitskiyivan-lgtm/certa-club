@@ -155,7 +155,7 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
               {l.status === "withdrawn" && <span className={c.pillMuted}>Снято</span>}
             </div>
 
-            <h1 className={c.itemTitle} style={{ fontSize: "clamp(26px, 3.2vw, 34px)" }}>
+            <h1 className={c.itemTitle}>
               {l.title}
             </h1>
 
