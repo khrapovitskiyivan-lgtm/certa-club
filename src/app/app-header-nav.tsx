@@ -5,8 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import h from "./app-header.module.css";
 
-function TabIcon({ kind }: { kind: "club" | "lots" | "new" | "deals" | "profile" }) {
-  const common = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5 };
+function TabIcon({ kind, active }: { kind: "club" | "lots" | "new" | "deals" | "profile"; active?: boolean }) {
+  const common = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: active ? 1.9 : 1.5 };
   if (kind === "club") {
     return (
       <svg {...common} aria-hidden>
@@ -185,15 +185,6 @@ export function AppHeaderNav({
               + Разместить
             </Link>
           )}
-          <button
-            type="button"
-            className={h.mobileMenuBtn}
-            onClick={() => setSheetOpen((v) => !v)}
-            aria-expanded={sheetOpen}
-            aria-label="Открыть профиль и кабинеты"
-          >
-            Профиль
-          </button>
         </div>
       </div>
 
@@ -274,24 +265,24 @@ export function AppHeaderNav({
 
       <nav className={h.bottomBar} aria-label="Нижняя навигация">
         <Link href="/club" className={isClubRoot ? h.tabItemActive : h.tabItem} onClick={closeMenus}>
-          <TabIcon kind="club" />
+          <TabIcon kind="club" active={isClubRoot} />
           <span>Витрина</span>
         </Link>
         <Link href="/club/lots" className={isLots ? h.tabItemActive : h.tabItem} onClick={closeMenus}>
-          <TabIcon kind="lots" />
+          <TabIcon kind="lots" active={isLots} />
           <span>Мои лоты</span>
         </Link>
         <Link href={isActive ? "/club/new?kind=offer" : "/club/verify"} className={isNew ? h.tabItemActive : h.tabItem} onClick={closeMenus}>
-          <TabIcon kind="new" />
+          <TabIcon kind="new" active={isNew} />
           <span>{isActive ? "Разместить" : "Статус"}</span>
         </Link>
         <Link href="/club/deals" className={isDeals ? h.tabItemActive : h.tabItem} onClick={closeMenus}>
           {openDealsCount > 0 && <span className={h.tabDot} aria-hidden />}
-          <TabIcon kind="deals" />
+          <TabIcon kind="deals" active={isDeals} />
           <span>Сделки</span>
         </Link>
         <button type="button" className={isProfileArea || sheetOpen ? h.tabItemActive : h.tabItem} onClick={() => setSheetOpen((v) => !v)}>
-          <TabIcon kind="profile" />
+          <TabIcon kind="profile" active={isProfileArea || sheetOpen} />
           <span>Профиль</span>
         </button>
       </nav>

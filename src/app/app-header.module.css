@@ -16,14 +16,16 @@
 .brandGroup {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 24px;
   flex-shrink: 0;
 }
 
 .logo {
   font-family: var(--font-serif), serif;
-  font-size: 22px;
-  letter-spacing: 0.1em;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1;
   text-transform: uppercase;
   flex-shrink: 0;
 }
@@ -31,6 +33,7 @@
 .roleSwitch {
   display: inline-flex;
   border: 1px solid var(--line);
+  border-radius: 4px;
   background: var(--surface);
   padding: 2px;
   gap: 2px;
@@ -38,25 +41,28 @@
 
 .roleTab,
 .roleTabActive {
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 5px 9px;
+  padding: 5px 10px;
+  border-radius: 3px;
   color: var(--ink-2);
 }
 
 .roleTabActive {
-  background: var(--accent);
-  color: var(--surface);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(47, 58, 51, 0.28);
+  font-weight: 500;
 }
 
 /* Служебное меню в одну строку на десктопе, без переносов */
 .inline {
   display: flex;
   align-items: center;
-  gap: 18px;
-  font-size: 11px;
-  letter-spacing: 0.16em;
+  gap: 16px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -69,20 +75,23 @@
 
 .activeLink {
   color: var(--ink);
-  border-bottom: 1px solid var(--accent);
-  padding-bottom: 2px;
+  border-bottom: 1.5px solid var(--accent);
+  padding-bottom: 3px;
+  font-weight: 500;
 }
 
 .addPill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 7px 12px;
+  padding: 8px 14px;
   border: 1px solid var(--accent);
+  border-radius: 4px;
   background: var(--accent);
   color: var(--surface);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 
@@ -117,8 +126,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   text-transform: none;
-  letter-spacing: 0.04em;
-  font-size: 13px;
+  letter-spacing: 0.02em;
+  font-size: 13.5px;
+  font-weight: 500;
 }
 
 .profileDrop {
@@ -261,6 +271,11 @@
 }
 
 @media (max-width: 960px) {
+  .logo {
+    font-size: 24px;
+    letter-spacing: 0.12em;
+  }
+
   .roleSwitch,
   .inline {
     display: none;
@@ -270,6 +285,15 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  .mobileTop .addPill {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 6px 11px;
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
   }
 
   .mobileMenuBtn {
@@ -316,10 +340,10 @@
     display: grid;
     justify-items: center;
     align-content: center;
-    gap: 3px;
+    gap: 4px;
     min-height: 46px;
-    font-size: 10px;
-    letter-spacing: 0.04em;
+    font-size: 11px;
+    letter-spacing: 0.02em;
     color: var(--ink-2);
     background: none;
     border: 0;
@@ -330,7 +354,8 @@
   }
 
   .tabItemActive {
-    color: var(--accent);
+    color: var(--ink);
+    font-weight: 500;
   }
 
   .tabDot {

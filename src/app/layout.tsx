@@ -1,19 +1,18 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond, Tenor_Sans } from "next/font/google";
+import { Cormorant_Garamond, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 
 const serif = Cormorant_Garamond({
   variable: "--font-serif",
   subsets: ["latin", "cyrillic"],
-  weight: ["400", "500"],
+  weight: ["400", "500", "600"],
   style: ["normal", "italic"],
 });
 
-// Tenor Sans есть только в начертании 400.
-const sans = Tenor_Sans({
+const sans = IBM_Plex_Sans({
   variable: "--font-sans",
   subsets: ["latin", "cyrillic"],
-  weight: "400",
+  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {

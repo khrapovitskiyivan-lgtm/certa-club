@@ -128,7 +128,7 @@ export function ClubCatalog({
           className={c.searchInput}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={isVerified ? "Поиск по названию, городу, описанию..." : "Поиск по названию или категории..."}
+          placeholder={isVerified ? "Поиск по названию, городу..." : "Поиск по названию или категории..."}
           aria-label="Поиск по витрине"
         />
         {isVerified && countries.length > 0 && (
