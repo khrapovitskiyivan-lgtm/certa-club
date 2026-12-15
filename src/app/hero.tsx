@@ -112,6 +112,9 @@ function EntryCard({
   onClose: () => void;
 }) {
   const [state, action, pending] = useActionState<CodeState, FormData>(enterCode, {});
+  const [forgotState, forgotAction, forgotPending] = useActionState<CodeState, FormData>(enterCode, {});
+  const [forgot, setForgot] = useState(false);
+  const [email, setEmail] = useState("");
   const [busyPasskey, setBusyPasskey] = useState(false);
   const [passkeyErr, setPasskeyErr] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
@@ -156,7 +159,8 @@ function EntryCard({
     }
   }
 
-  const errText = state.error ?? (mode === "login" ? passkeyErr : null);
+  const activeState = mode === "login" && forgot ? forgotState : state;
+  const errText = activeState.error ?? (mode === "login" && !forgot ? passkeyErr : null);
 
   return (
     <motion.div
@@ -174,6 +178,7 @@ function EntryCard({
           className={mode === "login" ? s.modeTabActive : s.modeTab}
           onClick={() => {
             setPasskeyErr(null);
+            setForgot(false);
             onSwitch("login");
           }}
         >
@@ -186,6 +191,7 @@ function EntryCard({
           className={mode === "invite" ? s.modeTabActive : s.modeTab}
           onClick={() => {
             setPasskeyErr(null);
+            setForgot(false);
             onSwitch("invite");
           }}
         >
@@ -194,47 +200,81 @@ function EntryCard({
       </div>
 
       {mode === "login" ? (
-        <form action={action} noValidate className={s.cardForm}>
-          <input type="hidden" name="source" value="login" />
-          <div className={s.field}>
-            <label className={s.label} htmlFor="hero-email">
-              Почта
-            </label>
-            <input
-              ref={ref}
-              id="hero-email"
-              name="code"
-              type="email"
-              className={s.cardInput}
-              placeholder="name@example.com"
-              autoComplete="username webauthn"
-              spellCheck={false}
-              defaultValue={state.email ?? ""}
-            />
-          </div>
-          <div className={s.field}>
-            <label className={s.label} htmlFor="hero-password">
-              Пароль
-            </label>
-            <input
-              id="hero-password"
-              name="password"
-              type="password"
-              className={s.cardInput}
-              placeholder="Введите пароль"
-              autoComplete="current-password"
-            />
-          </div>
-          <button type="submit" className={s.primaryBtn} disabled={pending}>
-            {pending ? "Проверяем" : "Войти в клуб"}
-          </button>
-          <button type="button" className={s.secondaryBtn} onClick={onPasskey} disabled={busyPasskey}>
-            {busyPasskey ? "Ждём подтверждения" : "Войти по Face ID или отпечатку"}
-          </button>
-          <button type="submit" name="intent" value="link" className={s.forgot} disabled={pending}>
-            Забыли пароль?
-          </button>
-        </form>
+        forgot ? (
+          <form action={forgotAction} noValidate className={s.cardForm}>
+            <input type="hidden" name="source" value="login" />
+            <input type="hidden" name="intent" value="link" />
+            <p className={s.helpNote} style={{ margin: 0, textAlign: "left" }}>
+              Пришлём одноразовую ссылку для входа на почту (15 минут). После перехода можно задать новый пароль.
+            </p>
+            <div className={s.field}>
+              <label className={s.label} htmlFor="hero-forgot-email">
+                Почта
+              </label>
+              <input
+                ref={ref}
+                id="hero-forgot-email"
+                name="code"
+                type="email"
+                className={s.cardInput}
+                placeholder="name@example.com"
+                autoComplete="username"
+                spellCheck={false}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <button type="submit" className={s.primaryBtn} disabled={forgotPending}>
+              {forgotPending ? "Отправляем..." : "Отправить ссылку на почту"}
+            </button>
+            <button type="button" className={s.forgot} onClick={() => setForgot(false)} disabled={forgotPending}>
+              Вернуться ко входу по паролю
+            </button>
+          </form>
+        ) : (
+          <form action={action} noValidate className={s.cardForm}>
+            <input type="hidden" name="source" value="login" />
+            <div className={s.field}>
+              <label className={s.label} htmlFor="hero-email">
+                Почта
+              </label>
+              <input
+                ref={ref}
+                id="hero-email"
+                name="code"
+                type="email"
+                className={s.cardInput}
+                placeholder="name@example.com"
+                autoComplete="username webauthn"
+                spellCheck={false}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className={s.field}>
+              <label className={s.label} htmlFor="hero-password">
+                Пароль
+              </label>
+              <input
+                id="hero-password"
+                name="password"
+                type="password"
+                className={s.cardInput}
+                placeholder="Введите пароль"
+                autoComplete="current-password"
+              />
+            </div>
+            <button type="submit" className={s.primaryBtn} disabled={pending}>
+              {pending ? "Проверяем" : "Войти в клуб"}
+            </button>
+            <button type="button" className={s.secondaryBtn} onClick={onPasskey} disabled={busyPasskey}>
+              {busyPasskey ? "Ждём подтверждения" : "Войти по Face ID или отпечатку"}
+            </button>
+            <button type="button" className={s.forgot} onClick={() => setForgot(true)} disabled={pending}>
+              Забыли пароль?
+            </button>
+          </form>
+        )
       ) : (
         <form action={action} noValidate className={s.cardForm}>
           <input type="hidden" name="source" value="invite" />
@@ -259,12 +299,12 @@ function EntryCard({
         </form>
       )}
 
-      {(errText || state.notice) && (
+      {(errText || activeState.notice) && (
         <p className={errText ? s.error : s.notice} role="status" aria-live="polite">
-          {errText ?? state.notice}
+          {errText ?? activeState.notice}
         </p>
       )}
-      {errText && (
+      {(errText || activeState.notice) && (
         <p className={s.helpNote}>
           <CuratorContact prefix="Помощь со входом: " />
         </p>

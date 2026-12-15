@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentMember, freshMember, strongSession } from "@/server/auth";
+import { linkedMemberId } from "@/server/session";
 import { store } from "@/server/store";
 import { BackLink } from "@/app/back-link";
 import { ConfirmForm } from "@/app/confirm-submit";
@@ -33,12 +34,14 @@ async function Content() {
   await connection();
   const me = await currentMember();
   if (!me) redirect("/login");
-  const [credentials, fresh, strong] = await Promise.all([
+  const [credentials, fresh, strong, linkedId] = await Promise.all([
     store.listCredentials(me.id),
     freshMember(),
     strongSession(),
+    linkedMemberId(),
   ]);
   const isCouncil = me.role === "council";
+  const canResetWithoutOld = linkedId === me.id;
   const canEnrollPasskey = Boolean(fresh) && (!isCouncil || strong);
   const canDeletePasskey = !isCouncil || strong;
 
@@ -50,6 +53,26 @@ async function Content() {
         <h1 className={s.title}>Пароль и вход</h1>
         <p className={s.lead}>Настройки входа для аккаунта {me.email}.</p>
 
+        {canResetWithoutOld && (
+          <div
+            className={c.surfaceCard}
+            style={{ background: "var(--accent-soft)", borderColor: "rgba(31, 74, 59, 0.28)", marginBottom: 16 }}
+          >
+            <div className={c.cardHead}>
+              <span className={c.pillAccent}>Вход по ссылке из письма</span>
+              <Link
+                href={isCouncil ? "/council" : "/club"}
+                style={{ fontSize: 13, textDecoration: "underline", color: "var(--accent)" }}
+              >
+                {isCouncil ? "Перейти в кабинет совета →" : "Перейти на витрину →"}
+              </Link>
+            </div>
+            <p className={c.itemText}>
+              Вы вошли по одноразовой ссылке. В течение 10 минут можно сразу задать новый пароль ниже без ввода старого.
+            </p>
+          </div>
+        )}
+
         <div className={c.cardStack}>
           <section className={c.surfaceCard}>
             <div className={c.cardHead}>
@@ -60,7 +83,11 @@ async function Content() {
                 {me.passwordHash ? "Пароль задан" : "Пароль не задан"}
               </span>
             </div>
-            <ChangePasswordForm hasPassword={Boolean(me.passwordHash)} email={me.email} />
+            <ChangePasswordForm
+              hasPassword={Boolean(me.passwordHash)}
+              requireCurrent={Boolean(me.passwordHash) && !canResetWithoutOld}
+              email={me.email}
+            />
           </section>
 
           {isCouncil && (

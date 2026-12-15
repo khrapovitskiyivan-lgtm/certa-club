@@ -5,7 +5,7 @@ import { hashToken } from "@/core/entry";
 import { logEvent } from "@/server/events";
 import { hashPassword, MAX_PASSWORD_LEN, verifyPassword } from "@/server/password";
 import { currentMember, passwordChangeLimiter, revokeSessions, startMemberSession, strongSession } from "@/server/auth";
-import { endSession } from "@/server/session";
+import { endSession, clearPending, linkedMemberId, startLinked } from "@/server/session";
 import { store } from "@/server/store";
 
 export type AuthState = { error?: string };
@@ -17,8 +17,9 @@ export async function redeemLoginLink(token: string): Promise<AuthState> {
   const m = await store.getMember(link.memberId);
   if (!m) return { error: "Участник не найден" };
   if (!(await startMemberSession(m.id))) return { error: "Доступ закрыт. Свяжитесь с куратором клуба" };
+  await startLinked(m.id);
   await logEvent("login", `Вход по ссылке из письма: ${m.pseudonym}`, m.id);
-  redirect(m.role === "council" ? "/council" : "/club");
+  redirect("/club/password?reset=1");
 }
 
 export async function logout(): Promise<void> {
@@ -35,8 +36,9 @@ export async function setPasswordAction(_prev: SetPasswordState, formData: FormD
   if (!(await passwordChangeLimiter.hit(m.id))) return { error: "Слишком много попыток. Попробуйте через 15 минут" };
   const currentPassword = String(formData.get("currentPassword") ?? "");
   if (currentPassword.length > MAX_PASSWORD_LEN) return { error: "Неверный текущий пароль" };
-  // Смена существующего пароля только с текущим: украденная сессия не должна давать захват входа.
-  if (m.passwordHash && !(await verifyPassword(currentPassword, m.passwordHash))) {
+  const canResetWithoutOld = (await linkedMemberId()) === m.id;
+  // Смена существующего пароля только с текущим или в течение 10 минут после входа по одноразовой ссылке из письма.
+  if (m.passwordHash && !canResetWithoutOld && !(await verifyPassword(currentPassword, m.passwordHash))) {
     return { error: "Неверный текущий пароль" };
   }
   const password = String(formData.get("password") ?? "");
@@ -45,6 +47,7 @@ export async function setPasswordAction(_prev: SetPasswordState, formData: FormD
   if (password !== String(formData.get("passwordConfirm") ?? "")) return { error: "Пароли не совпадают" };
   const wasStrong = await strongSession();
   await store.updateMember(m.id, { passwordHash: await hashPassword(password) });
+  await clearPending();
   // Смена пароля гасит сессии на всех других устройствах; это устройство остаётся в клубе.
   await revokeSessions(m);
   await startMemberSession(m.id, wasStrong);

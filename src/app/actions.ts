@@ -52,7 +52,7 @@ export async function enterCode(_prev: CodeState, formData: FormData): Promise<C
   const now = Date.now();
   const ip = await clientIp();
   if (source === "login" && entry.kind !== "email") {
-    return { error: "Проверьте адрес почты" };
+    return { error: "Проверьте адрес почты", email: raw.trim() };
   }
   if (source === "invite" && entry.kind !== "code") {
     return { error: "Проверьте код приглашения" };
@@ -120,7 +120,7 @@ export async function enterCode(_prev: CodeState, formData: FormData): Promise<C
   }
   const left = EMAIL_MIN_MS - (Date.now() - now);
   if (left > 0) await new Promise((r) => setTimeout(r, left));
-  return { notice: LINK_SENT };
+  return { notice: LINK_SENT, email: entry.email };
 }
 
 export type RegisterState = { errors?: FieldErrors; formError?: string; values?: Record<string, string> };

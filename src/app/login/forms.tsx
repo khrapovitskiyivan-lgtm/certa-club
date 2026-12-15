@@ -6,6 +6,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { enterCode, type CodeState } from "../actions";
 import { redeemLoginLink, type AuthState } from "../auth-actions";
 import { passkeyAuthenticationOptions, passkeyAuthenticationVerify } from "../passkey-actions";
+import { CuratorContact } from "../curator-contact";
 import s from "../invite/invite.module.css";
 
 export function LinkForm() {
@@ -58,18 +59,91 @@ export function PasskeyLogin() {
   );
 }
 
-// Вход по почте и паролю (та же логика, что в поле на главной).
+// Вход по почте и паролю и отдельный сценарий восстановления через одноразовую ссылку.
 export function PasswordLogin() {
-  const [state, action, pending] = useActionState<CodeState, FormData>(enterCode, {});
+  const [loginState, loginAction, loginPending] = useActionState<CodeState, FormData>(enterCode, {});
+  const [forgotState, forgotAction, forgotPending] = useActionState<CodeState, FormData>(enterCode, {});
+  const [mode, setMode] = useState<"password" | "forgot">("password");
+  const [email, setEmail] = useState("");
+
+  if (mode === "forgot") {
+    return (
+      <form action={forgotAction} className={s.form} noValidate>
+        <input type="hidden" name="source" value="login" />
+        <input type="hidden" name="intent" value="link" />
+        <p className={s.hint} style={{ margin: 0 }}>
+          Пришлём одноразовую ссылку для входа на вашу почту (действует 15 минут). После перехода можно сразу задать новый пароль.
+        </p>
+        <div className={s.group}>
+          <div className={s.field}>
+            <label htmlFor="forgot-code" className={s.label}>
+              Почта, указанная при регистрации
+            </label>
+            <input
+              id="forgot-code"
+              name="code"
+              type="email"
+              autoComplete="username"
+              className={s.input}
+              placeholder="name@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+        </div>
+        {forgotState.error && (
+          <p className={s.formError} role="alert">
+            {forgotState.error}
+          </p>
+        )}
+        {forgotState.notice && (
+          <div
+            role="status"
+            style={{
+              background: "#E9F0ED",
+              border: "1px solid rgba(31, 74, 59, 0.28)",
+              borderRadius: 6,
+              padding: "14px 16px",
+              display: "grid",
+              gap: 6,
+              fontSize: 13,
+            }}
+          >
+            <strong style={{ color: "var(--accent)" }}>Проверьте почту</strong>
+            <span>{forgotState.notice}. Проверьте папки «Входящие» и «Спам».</span>
+            <span style={{ color: "var(--ink-2)" }}>
+              <CuratorContact prefix="Не пришло письмо? " />
+            </span>
+          </div>
+        )}
+        <button type="submit" className={s.submit} disabled={forgotPending}>
+          {forgotPending ? "Отправляем..." : "Отправить ссылку на почту"}
+        </button>
+        <button type="button" className={s.backBtn} onClick={() => setMode("password")} disabled={forgotPending}>
+          Вернуться ко входу по паролю
+        </button>
+      </form>
+    );
+  }
+
   return (
-    <form action={action} className={s.form} noValidate>
+    <form action={loginAction} className={s.form} noValidate>
       <input type="hidden" name="source" value="login" />
       <div className={s.group}>
         <div className={s.field}>
           <label htmlFor="code" className={s.label}>
             Почта
           </label>
-          <input id="code" name="code" type="email" autoComplete="username" className={s.input} defaultValue={state.email ?? ""} />
+          <input
+            id="code"
+            name="code"
+            type="email"
+            autoComplete="username"
+            className={s.input}
+            placeholder="name@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
         <div className={s.field}>
           <label htmlFor="password" className={s.label}>
@@ -78,15 +152,15 @@ export function PasswordLogin() {
           <input id="password" name="password" type="password" autoComplete="current-password" className={s.input} />
         </div>
       </div>
-      {(state.error || state.notice) && (
-        <p className={state.error ? s.formError : s.hint} role="status">
-          {state.error ?? state.notice}
+      {loginState.error && (
+        <p className={s.formError} role="alert">
+          {loginState.error}
         </p>
       )}
-      <button type="submit" className={s.submit} disabled={pending}>
-        {pending ? "Проверяем" : "Войти"}
+      <button type="submit" className={s.submit} disabled={loginPending}>
+        {loginPending ? "Проверяем..." : "Войти"}
       </button>
-      <button type="submit" name="intent" value="link" className={s.backBtn} disabled={pending}>
+      <button type="button" className={s.backBtn} onClick={() => setMode("forgot")} disabled={loginPending}>
         Забыли пароль?
       </button>
     </form>
